@@ -15,7 +15,7 @@ test('packaged Mac and Windows launches use embedded app without passing the sou
  const mac=desktopCommand({...base,platform:'darwin'})
  assert.equal(mac.program,'/usr/bin/open');assert.ok(mac.args.includes('/pet folder/desktop/dist/EmotionPet.app'));assert.equal(mac.args.includes('--args'),false)
  const win=desktopCommand({...base,platform:'win32'})
- assert.equal(win.program,'/pet folder/desktop/dist/EmotionPet-win/EmotionPet.exe');assert.deepEqual(win.args,[])
+ assert.equal(win.program,win32.join(base.root,'dist','EmotionPet-win','EmotionPet.exe'));assert.deepEqual(win.args,[])
  assert.equal(packagedDesktop(base.root,'win32').executable,win.program)
  assert.throws(()=>packagedDesktop(base.root,'unsupported'),/macOS/)
 })
