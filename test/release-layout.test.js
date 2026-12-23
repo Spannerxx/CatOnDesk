@@ -13,6 +13,7 @@ for(const platform of ['darwin','win32'])test(platform+' release separates nativ
  await writeFile(join(root,'package.json'),JSON.stringify({version:'2.1.2'}));await writeFile(join(root,'client.js'),'client')
  const result=await stageRelease({root,destination,platform})
  assert.equal(result.version,'2.1.2');assert.equal(await readFile(join(destination,native,'runtime'),'utf8'),'native')
+ assert.match(await readFile(join(destination,'INSTALL.txt'),'utf8'),platform==='win32'?/EmotionPet-win/:/EmotionPet.app/)
  assert.equal(await readFile(join(destination,'emotion-pet','client.js'),'utf8'),'client')
  for(const name of ['node_modules','dist','native/bin/module-cache'])await assert.rejects(access(join(destination,'emotion-pet','desktop',name)))
  await access(join(destination,'emotion-pet','desktop/native/bin/keyboard-monitor'))

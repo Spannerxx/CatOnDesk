@@ -1,0 +1,58 @@
+name: Windows global desktop pet
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'src/**'
+      - 'scripts/**'
+      - 'test/**'
+      - 'vendor/**'
+      - 'package.json'
+      - '.github/workflows/windows-desktop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+      - name: Install Electron runtime
+        run: npm install --prefix desktop --no-audit --no-fund
+      - name: Verify code and regressions
+        run: npm run check
+      - name: Compile Windows input helper and package desktop app
+        run: npm run desktop:package
+      - name: Test packaged native window
+        run: npm run desktop:smoke
+      - name: Stage complete Windows distribution
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $destination = Join-Path $env:RUNNER_TEMP "emotion-pet-$version-windows-x64"
+          node scripts/release.mjs $destination
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item .cache/desktop-smoke-win32.json $destination
+          Compress-Archive -Path $destination -DestinationPath "$destination.zip"
+          "WINDOWS_ZIP=$destination.zip" >> $env:GITHUB_ENV
+      - name: Upload complete Windows ZIP
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: emotion-pet-windows-x64
+          path: ${{ env.WINDOWS_ZIP }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-native-diagnostics
+          path: .cache/desktop-smoke-win32.json
+          if-no-files-found: ignore
+          retention-days: 14

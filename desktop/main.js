@@ -5,10 +5,12 @@ import {mkdir,writeFile,rename,readFile,unlink} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {homedir} from 'node:os'
 import {mkdirSync} from 'node:fs'
-import {dragBounds,fitBounds,docking} from './displays.js'
+import {dragBounds,fitBounds,docking,placeOnDisplay,displayChoices} from './displays.js'
 import {createGlobalInput} from './global-input.js'
 import {createInputState} from './input-state.js'
 import {configureGlobalWindow} from './window-policy.js'
+import {runNativeSelfTest} from './self-test.js'
+const selfTest=process.argv.includes('--self-test')
 let win, bridge, snapshot = null, dock = null, expanded = null, timer, staleTimer, dragTimer, pointerTimer,tray
 app.setName('Emotion Pet')
 if(!process.env.EMOTION_PET_METADATA)process.env.EMOTION_PET_METADATA=join(process.env.DSH_HOME||join(homedir(),'.dsh'),'emotion-pet','companion.json')
@@ -22,8 +24,8 @@ else {
     let inputEnabled=true,inputStatus='off',input=null
     bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },19437,{input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){expand();win.showInactive()}}})
     try { await bridge.listen() } catch { app.quit(); return }
-    const area = screen.getPrimaryDisplay().workArea
-    win = new BrowserWindow({ x: area.x+area.width-230, y: area.y+area.height-350, width: 220, height: 330, transparent: true, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, nodeIntegration: false, sandbox: true } })
+    const initialDisplay=screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    win = new BrowserWindow({ ...placeOnDisplay(initialDisplay), transparent: true, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, nodeIntegration: false, sandbox: true } })
     win.setAlwaysOnTop(true, 'floating')
     configureGlobalWindow(win,process.platform)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -68,9 +70,13 @@ else {
     }
     screen.on('display-removed',recoverDisplay)
     screen.on('display-metrics-changed',recoverDisplay)
+    screen.on('display-added',()=>{if(tray)refreshTray()})
+    screen.on('display-removed',()=>{if(tray)refreshTray()})
+    screen.on('display-metrics-changed',()=>{if(tray)refreshTray()})
     staleTimer = setInterval(() => { if (snapshot && Date.now()-snapshot.at > 6000) win?.webContents.send('pet:snapshot', { ...snapshot, mood: 'offline' }) }, 2000)
     await win.loadFile(fileURLToPath(new URL('./index.html', import.meta.url)))
     try{inputEnabled=JSON.parse(await readFile(inputPath,'utf8')).enabled===true}catch{}
+    if(selfTest)inputEnabled=false
     const inputLabels={off:'已关闭',starting:'正在连接',ready:'已开启', 'permission-required':'需要输入监控权限',unavailable:'不可用，请重新开启'}
     input=createGlobalInput({executable:fileURLToPath(new URL('./native/bin/keyboard-monitor'+(process.platform==='win32'?'.exe':''),import.meta.url)),onPulse:()=>{inputState.pulse();if(!win.isDestroyed())win.webContents.send('pet:typing')},onStatus:value=>{inputStatus=value;inputState.keyboard(inputEnabled,value);if(!win.isDestroyed())win.webContents.send('pet:input-status',inputState.snapshot());if(tray)refreshTray()}})
     function configureInput(enabled,request=false){
@@ -85,10 +91,17 @@ else {
     if(process.platform==='darwin')image.setTemplateImage(true)
     tray=new Tray(image)
     tray.setToolTip('Emotion Pet · 桌面宠物')
+    function moveToDisplay(id){
+      const display=screen.getAllDisplays().find(d=>d.id===id)
+      if(!display)return
+      dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null
+      win.setBounds(placeOnDisplay(display),false);win.showInactive();win.webContents.send('pet:dock',null)
+    }
     function refreshTray(){if(!tray||tray.isDestroyed())return;tray.setContextMenu(Menu.buildFromTemplate([
       {label:'显示宠物',click:()=>{win.show();expand()}},
       {label:'隐藏宠物',click:()=>win.hide()},
-      {label:'恢复到当前屏幕',click:()=>{dock=null;expanded=null;const a=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;win.setBounds({x:a.x+a.width-230,y:a.y+a.height-350,width:220,height:330});win.show();win.webContents.send('pet:dock',null)}},
+      {label:'恢复到当前屏幕',click:()=>moveToDisplay(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id)},
+      {label:'移动到显示器',submenu:displayChoices(screen.getAllDisplays()).map(d=>({label:d.label,click:()=>moveToDisplay(d.id)}))},
       {label:'打开当前任务',click:()=>bridge.queue('open-task')},
       {type:'separator'},
       {label:'跨应用敲键盘响应',type:'checkbox',checked:inputEnabled,enabled:['darwin','win32'].includes(process.platform),click:item=>{
@@ -108,6 +121,10 @@ else {
       const temp=path+'.'+process.pid+'.tmp'
       await writeFile(temp,JSON.stringify({pid:process.pid,token:bridge.token}),{mode:0o600})
       await rename(temp,path)
+    }
+    if(selfTest){
+      try{await runNativeSelfTest({win,screen,token:bridge.token,reportPath:process.env.EMOTION_PET_SELF_TEST_REPORT});app.quit()}
+      catch(error){console.error('Desktop self-test failed:',error.message);app.exit(1)}
     }
   }).catch(error=>{console.error('Emotion Pet startup failed:',error?.message||error);app.quit()})
   app.on('window-all-closed', () => app.quit())

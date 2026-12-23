@@ -27,6 +27,11 @@ test('stale pairing metadata never counts as a running companion',async()=>{
  const launcher=createLauncher(directory,{access:async()=>{throw Error('no packaged app')},executable:()=>{spawned=true;throw Error('missing runtime')},fetch:async()=>({ok:false}),wait:async()=>{}})
  await assert.rejects(launcher.launch(),/依赖尚未安装/);assert.equal(spawned,true)
 })
+test('Windows missing runtime explains the complete package layout instead of claiming a global window is running',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'emotion-missing-win-'))
+ const launcher=createLauncher(directory,{platform:'win32',access:async()=>{throw Error('missing')},executable:()=>{throw Error('missing')}})
+ await assert.rejects(launcher.launch(),/Windows.*EmotionPet-win/)
+})
 for(const platform of ['darwin','win32'])test(platform+' packaged launch works without development Electron dependencies',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'emotion-packaged-'));const token='c'.repeat(48),pid=321
  let launched=false

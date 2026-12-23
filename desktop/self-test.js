@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import {writeFile} from 'node:fs/promises'
+import {placeOnDisplay} from './displays.js'
+/** Packaged-app diagnostic; runs only with --self-test and never records input or pairing keys. */
+export async function runNativeSelfTest({win,screen,token,reportPath}){
+ const report={platform:process.platform,architecture:process.arch,checks:[],displays:screen.getAllDisplays().length,passed:false}
+ const check=(name,condition)=>{report.checks.push({name,passed:Boolean(condition)});assert.ok(condition,name)}
+ try{
+  check('independent-system-window',win.getParentWindow()===null)
+  check('native-window-visible',win.isVisible())
+  check('renderer-loaded',!win.webContents.isLoading())
+  const headers={Authorization:'Bearer '+token}
+  win.hide()
+  const response=await fetch('http://127.0.0.1:19437/show',{method:'POST',headers,signal:AbortSignal.timeout(3000)})
+  check('authenticated-show-restores-window',response.ok&&win.isVisible())
+  const original=win.getBounds()
+  for(const display of screen.getAllDisplays()){
+   const destination=placeOnDisplay(display)
+   win.setBounds(destination,false)
+   for(let i=0;i<40;i++){const b=win.getBounds();if(b.x===destination.x&&b.y===destination.y)break;await new Promise(resolve=>setTimeout(resolve,50))}
+   const actual=win.getBounds()
+   check('move-to-display-'+display.id,actual.x===destination.x&&actual.y===destination.y)
+  }
+  win.setBounds(original,false)
+  report.passed=true
+ }finally{if(reportPath)await writeFile(reportPath,JSON.stringify(report,null,2)+'\n')}
+ return report
+}

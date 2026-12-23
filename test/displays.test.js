@@ -1,9 +1,17 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {dragBounds,fitBounds,docking} from '../desktop/displays.js'
+import {dragBounds,fitBounds,docking,placeOnDisplay,displayChoices} from '../desktop/displays.js'
 const display=(id,x,y,width=1920,height=1080,scaleFactor=1)=>({id,bounds:{x,y,width,height},workArea:{x,y,width,height},scaleFactor})
 const primary=display(1,0,0),left=display(2,-1920,0),above=display(3,0,-1080),right=display(4,1920,0,2560,1440,2)
 const box=(x,y)=>({x,y,width:220,height:290})
+test('tray monitor choices include every monitor and placement respects negative origins and work areas',()=>{
+ const monitors=[primary,left,above,right]
+ assert.deepEqual(displayChoices(monitors).map(d=>d.id),[1,2,3,4])
+ for(const display of monitors){const b=placeOnDisplay(display),a=display.workArea;assert.ok(b.x>=a.x&&b.y>=a.y);assert.ok(b.x+b.width<=a.x+a.width);assert.ok(b.y+b.height<=a.y+a.height)}
+ assert.ok(placeOnDisplay(left).x<0);assert.ok(placeOnDisplay(above).y<0)
+ const withTaskbar={...right,workArea:{x:1920,y:0,width:2560,height:1380}}
+ assert.equal(placeOnDisplay(withTaskbar).y+330,1360)
+})
 test('cross-screen drag preserves negative DIP origins and mixed scaling',()=>{
  const origin={bounds:box(100,100),cursor:{x:150,y:150}}
  assert.equal(dragBounds(origin,{x:-500,y:200}).x,-550)

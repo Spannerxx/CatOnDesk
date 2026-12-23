@@ -1853,7 +1853,7 @@ function createClient(React, CSS) {
   function Celebration(){return store.get().prefs.celebrations!==false&&celebration?.until>Date.now()?h('div',{className:'ep-celebration',role:'status'},h('strong',null,'✦ 完成啦！'),h('span',null,celebration.title),h('small',null,'任务期间成长 +'+celebration.xp+' XP · +'+celebration.points+'✦')):null}
   async function launchDesktop(){
     try{nativeState='正在启动…';tell(nativeState);const result=await transport('desktop',{});nativeKey=result.token;nativeState='自动连接中…';tell(nativeState);await store.update(p=>({...p,visible:true,prefs:{...p.prefs,autoDesktop:true}}))}
-    catch(error){tell('桌宠启动失败：'+String(error.message||error))}
+    catch(error){tell('全局桌宠未启动（当前浮宠仅限 DSH 窗口）：'+String(error.message||error))}
   }
   async function configureKeyboard(){
     if(!nativeKey){tell('请先启动并连接桌宠');return}

@@ -1,6 +1,6 @@
 {
   "name": "@local/emotion-pet",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "peerDependencies": {
     "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1"
@@ -55,6 +55,7 @@
     "desktop:package": "node scripts/vendor.mjs && node scripts/build-native.mjs && node scripts/package-desktop.mjs",
     "desktop:native": "node scripts/build-native.mjs",
     "verify:platform": "node scripts/verify-platform.mjs",
-    "release": "node scripts/vendor.mjs && node scripts/build.mjs && node scripts/build-native.mjs && node scripts/package-desktop.mjs && node scripts/release.mjs"
+    "release": "node scripts/vendor.mjs && node scripts/build.mjs && node scripts/build-native.mjs && node scripts/package-desktop.mjs && node scripts/release.mjs",
+    "desktop:smoke": "node scripts/smoke-desktop.mjs"
   }
 }
