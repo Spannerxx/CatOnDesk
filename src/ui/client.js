@@ -14,7 +14,7 @@ import { createThreeArt } from './three-pet.js'
 import {selectTask} from '../core/tasks.js'
 import {createInputChannel,INPUT_LABELS} from './input-channel.js'
 import { drop, place } from './geometry.js'
-export function createClient(React, CSS, version) {
+export function createClient(React, CSS, version, catIcon) {
   const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt), LifePanel=createLifePanel(React,h)
   let local
   try { local = window.localStorage } catch { local = { getItem() { throw Error('storage unavailable') }, setItem() { throw Error('storage unavailable') } } }
@@ -207,7 +207,10 @@ export function createClient(React, CSS, version) {
         tab === 'desktop' && h('div', null, h('h2', null, '原生桌面伴侣 / Native desktop companion'),button('一键启动并连接桌宠',()=>{void launchDesktop()}), h('p',{role:'status'},'跨应用键盘：'+INPUT_LABELS[keyboardState]),button('开启 / 重新连接键盘联动',()=>{void configureKeyboard()}), h('p', null, '点击一键启动后自动连接。鼠标在其他应用上移动也会联动；键盘状态会显示在这里，Mac 首次需要输入监控授权。'), h('p', { className: 'ep-muted' }, '全局桌宠可以拖出 DSH，跨屏移动，在其他应用和 Mac 桌面空间显示。连接成功后自动收起窗口内浮宠；管理面板保留预览。'), h('div', { className: 'ep-row' }, h('input', { type: 'password', value: pair, onChange: e => setPair(e.target.value), placeholder: '配对码 / Pairing code', 'aria-label': '桌面伴侣配对码', autoComplete: 'off' }), button('连接 / Connect', () => { nativeKey = pair.trim(); setPair(''); tell('正在连接桌面伴侣 / Connecting companion') }), button('断开 / Disconnect', () => { nativeKey = ''; nativeConnected=false; keyboardState='unavailable';inputChannel.reset();nativeState = '未连接 / Disconnected'; tell(nativeState) })), h('p', { role: 'status' }, nativeState))),
       h('p', { className: 'ep-muted' }, '仅统计 DSH 已发布的会话投影；Token 使用模型实际报告的输入与输出总量。旧版额外经验自动迁移。成长统一保存在 DSH 宿主，清理浏览器不影响已迁移的数据。'))
   }
-  function Icon({ size = 18 }) { return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true }, h('path', { d: 'M4 10V4l5 3h6l5-3v6c3 15-19 15-16 0Z', stroke: 'currentColor', strokeWidth: 1.6 }), h('path', { d: 'M8 13h1m6 0h1m-6 4q2 2 4 0', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })) }
+  function Icon({ size = 18 }) {
+    const mask = 'url("' + catIcon + '")'
+    return h('span', { 'aria-hidden': true, style: { display: 'inline-block', flexShrink: 0, width: size, height: size, backgroundColor: 'currentColor', maskImage: mask, WebkitMaskImage: mask, maskSize: 'contain', WebkitMaskSize: 'contain', maskRepeat: 'no-repeat', WebkitMaskRepeat: 'no-repeat', maskPosition: 'center', WebkitMaskPosition: 'center' } })
+  }
   return { inject: ['slots','locale','remote','uiWorkspace'], async apply(ctx) {
     hostContext=ctx
     const unmount=await ctx.remote.$mount(PET_REMOTE)

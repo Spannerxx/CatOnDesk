@@ -1,10 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
-  <path d="M7 14V6.5l6 3.2h10l6-3.2V14c1.4 9.2-4.6 16.5-11 16.5S5.6 23.2 7 14Z" fill="#6FBFAD"/>
-  <path d="M13.5 13.2l-2.6-3.1 4.7 1.2Z" fill="#F2A7A7"/>
-  <path d="M22.5 13.2l2.6-3.1-4.7 1.2Z" fill="#F2A7A7"/>
-  <circle cx="13.5" cy="18.5" r="1.8" fill="#22423E"/>
-  <circle cx="22.5" cy="18.5" r="1.8" fill="#22423E"/>
-  <path d="M16 23c1.2 1.2 2.8 1.5 4 0" stroke="#22423E" stroke-width="1.6" stroke-linecap="round" fill="none"/>
-  <circle cx="11" cy="22" r="1.6" fill="#F2A7A7" opacity=".8"/>
-  <circle cx="25" cy="22" r="1.6" fill="#F2A7A7" opacity=".8"/>
+  <!-- Generated from desktop/tray-iconTemplate@3x.png by scripts/build.mjs -->
+  <style>@media (prefers-color-scheme: dark) { image { filter: invert(1); } }</style>
+  <image href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADYAAAA2CAYAAACMRWrdAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAANqADAAQAAAABAAAANgAAAADzQy6kAAAE1klEQVRoBe2YSagcRRiAo9HEhRiXg4KYKD4X3MAg4gZGIxKiKIgScAeF4En0Jl7iSa8ieBPDA/UgegguECOapxhxCwouaAz4jHvik7jEXb/PNwVF0T3TXfWmM0/mh29q6ap/qa2rZ8GCsYxHYDwCwxyBhYXKV9J/Eeyu0LOUuuU1zyqaj07VYlz5tOf4TYlbh1Oeghk4I3k28sVD8HA7/AN/wToI8jgZ62UyVM6X1GW8DUIAe8lfB3f36v7upbtIj4Z5Jc/grYGFIEKQlgPWrYFOZf8Ca1fR91zQcSUEFcqztbO/Z8WFLvIHZBpZRb8nwH1WFUiq9pi0YtjlnBlbglMPQdOgjGFe7LFrcdRZCntoUGrbafAVMLJyFJ69Am0D+5M+Z3cZVZs9ZlCbYAU02VdxHL4aXLqdSZs95lLKvUX8Rt/vOouqpSHvhG9Dm2Xo/rP9G3AgjKxcgWe/gs42DdB218PIy2o8fAuaBGebp6DNkqf5vhNv9rfD71B33BvUHjgVOpf9CiweQV9v90eCQaSi7q1wQfqgonwodRfDSfALeLkO+5lst3I55vxc6TdjrzVwyffbO+DgBP4gvxnOh07F2dgIOtIvMJfiBNSJs/0RpHpCgD/ybG1d52HUX4ZSbxN1QYV6HXy0jwODrmf2/xku7KNjzh55wrlMNBoCGJTeUWPd2VBPSqzPZy7Vod9c3BOehk0Ds503j1shFW8zz4MHhgfRc/A5pLot3wZDlTvRnhqOR7gqb3uX7j2QnsTeV08EP4cUv92ehNiG+dfBtkOTB9EcG60KpKrOPjIJS6GfePx7DQt2TF0lZ0IjybkRaCRH7Cf+VeeSWwZ14oGxHoItU++ajQ+RnMB2YKBEdNKX9rNwPNTJizz4EOKlu6KucVqfE9irKPEFGhtM9Q4qG5yfQP5vclhNYw+cLcmzE5JybTEnsPfQ5nWnVAzuPLi/jyJtxeILvZHPjRrFmsl7uk0mdSXFdXS+tEbBV0m9+6yRz40aJcotboQZKFmO6nHWFsJ6qDrKPQljseyJO1ByA/sCzW8O1N6sgcFdBJdUNE9vGz/QZqiB6YMvzLkSZ/7mCmXHJnU7k3JtMXfGVPhBrda8Byvplv73eFqiyuO/kZQENo0Fl1HpPguOOjunhwKpe++cqGy28WlcEti3GNobGTZIyZEwQPHfeyejKMyYg/c1+GXdSEoCcyP7Iaho+Bv4qZcnyZKJqNfV5A+GMFgvkN8dPe+bLQnMT409kfbPyPvXXIn4b7PiaXjLf7nZH4PbEJUHZksC88rjDAXxFeC+KJHwLrsRJf67FZboFPktbRSXBOb7JJ6hLykvamO8oq1LzZPx3uiZfxjdB6aNpSQwjYSXpbOnUy6hsCfItpbt9HgAlkGYrUfIvwStJEx9q05R47D0dlHnCWk5NzCvS6thTU+HB9K74Fd3aykJTMPhS9iRbrVUKjzVlyuj+p3kb4Dvo7rG2dyl6Om1ASZ6lj4mXdXL5yYOVJBPyHjcvx8qukofxpBLTmbAT33z7rkcgi7Tp+E42CeyCavBmR3kHeFQzkndXy/DNTAnkrvH3NDePDyaH4PFcBd4U9gKm+EUWA5+9R4EvgpcbmLw/mEzDdtgqpdaP3Ki80sGeBUCG9Bs/Hg8Av+bEfgXRPWmfJBwKKoAAAAASUVORK5CYII=" width="36" height="36"/>
 </svg>
