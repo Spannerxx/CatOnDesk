@@ -1,0 +1,64 @@
+{
+  "platform": "darwin",
+  "architecture": "arm64",
+  "checks": [
+    {
+      "name": "independent-system-window",
+      "passed": true
+    },
+    {
+      "name": "native-window-visible",
+      "passed": true
+    },
+    {
+      "name": "renderer-loaded",
+      "passed": true
+    },
+    {
+      "name": "tray-mac-template-loaded",
+      "passed": true
+    },
+    {
+      "name": "tray-mac-template-high-dpi",
+      "passed": true
+    },
+    {
+      "name": "tray-mac-template-transparent-silhouette",
+      "passed": true
+    },
+    {
+      "name": "tray-windows-light-loaded",
+      "passed": true
+    },
+    {
+      "name": "tray-windows-light-high-dpi",
+      "passed": true
+    },
+    {
+      "name": "tray-windows-light-transparent-silhouette",
+      "passed": true
+    },
+    {
+      "name": "tray-windows-dark-loaded",
+      "passed": true
+    },
+    {
+      "name": "tray-windows-dark-high-dpi",
+      "passed": true
+    },
+    {
+      "name": "tray-windows-dark-transparent-silhouette",
+      "passed": true
+    },
+    {
+      "name": "authenticated-show-restores-window",
+      "passed": true
+    },
+    {
+      "name": "move-to-display-1",
+      "passed": true
+    }
+  ],
+  "displays": 1,
+  "passed": true
+}
