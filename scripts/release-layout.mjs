@@ -12,7 +12,10 @@ export async function stageRelease({root,destination,platform}){
  const entries=['package.json','index.js','client.js','cordis.patch.yml','icon.svg','README.md','THIRD_PARTY.md','locale','src','desktop','docs','scripts','vendor','test']
  for(const name of entries){
   try{await lstat(join(root,name))}catch{continue}
-  await cp(join(root,name),join(plugin,name),{recursive:true,verbatimSymlinks:true,filter:path=>!path.slice(root.length+1).split(sep).some(part=>excluded.has(part))})
+  await cp(join(root,name),join(plugin,name),{recursive:true,verbatimSymlinks:true,filter:path=>{
+   const relative=path.slice(root.length+1)
+   return relative!==['desktop','native','bin'].join(sep)&&!relative.split(sep).some(part=>excluded.has(part))
+  }})
  }
  let bytes=0,files=0
  async function scan(directory){for(const entry of await readdir(directory,{withFileTypes:true})){const path=join(directory,entry.name),info=await lstat(path);if(info.isSymbolicLink())throw Error('Plugin release must not contain symlinks: '+path);if(entry.isDirectory())await scan(path);else{bytes+=info.size;files++}}}

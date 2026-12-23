@@ -1,3 +1,4 @@
+import {lifeView,normalizeHabits} from './life.js'
 /** Companion rules are independent of rendering, persistence and operating systems. */
 export const STAGES=[
  {id:'kitten',name:'幼年',level:1,scale:.86,head:1.12},
@@ -32,7 +33,7 @@ export function normalizeCompanion(value,interactions=0){
 export function companionView(profile,level){
  const care=normalizeCompanion(profile.companion,profile.interactions)
  const bond=care.affection>=500?'心有灵犀':care.affection>=180?'亲密伙伴':care.affection>=60?'渐渐熟悉':'初次相伴'
- return {...care,stage:stageFor(level).id,bond}
+ return {...care,stage:stageFor(level).id,bond,...lifeView(profile)}
 }
 export function behaviorProfile(companion){
  const stage=STAGES.find(s=>s.id===companion?.stage)||STAGES[0]
@@ -40,6 +41,10 @@ export function behaviorProfile(companion){
  const personality=companion?.personality
  const preferred=personality==='playful'?['tail','tilt','pounce','ear']:personality==='curious'?['lookL','lookR','tilt','groom']:['lick','stretch','loaf','curl','yawn']
  const pool=[...allowed,...preferred.filter(id=>allowed.includes(id))]
+ const habits=normalizeHabits(companion?.habits)
+ if(habits.pet>=5)pool.push('tilt','tail')
+ if(habits.feed>=3)pool.push('lick')
+ if(habits.play>=3&&allowed.includes('pounce'))pool.push('pounce','pounce')
  const closeness=Math.max(0,Math.min(1000,Number(companion?.affection)||0))/1000
  const interval=personality==='playful'?[6500,12000]:personality==='curious'?[8500,16500]:[12000,23000]
  return {pool,min:Math.round(interval[0]*(1-.15*closeness)),max:Math.round(interval[1]*(1-.15*closeness))}

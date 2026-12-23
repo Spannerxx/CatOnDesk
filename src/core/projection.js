@@ -1,10 +1,10 @@
 /** Pure event projection. No prompt bodies, tool arguments or secrets are retained. */
 export const number = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(v))) : 0
-export const initialState = () => ({ calls: 0, ok: 0, fail: 0, turns: 0, inputs: 0, tokens: 0, last: null, lastTool: null, lastAt: 0, pending: {}, attempts: {}, retry: 0, turn: -1, step: -1, seq: -1 })
+export const initialState = () => ({ calls: 0, ok: 0, fail: 0, turns: 0, completed:0, errors:0, inputs: 0, tokens: 0, last: null, lastTool: null, lastAt: 0, pending: {}, attempts: {}, retry: 0, turn: -1, step: -1, seq: -1 })
 export const stateSchema = { parse(v) {
   const s = initialState()
   if (!v || typeof v !== 'object') return s
-  for (const k of ['calls','ok','fail','turns','inputs','tokens','lastAt','retry']) s[k] = number(v[k])
+  for (const k of ['calls','ok','fail','turns','completed','errors','inputs','tokens','lastAt','retry']) s[k] = number(v[k])
   for (const k of ['turn','step','seq']) s[k] = Number.isSafeInteger(v[k]) ? v[k] : -1
   s.last = ['ok','fail'].includes(v.last) ? v.last : null
   s.lastTool = typeof v.lastTool === 'string' ? v.lastTool.slice(0, 120) : null
@@ -42,11 +42,12 @@ export function fold(input, event) {
   }
   if (event.type === 'turn/end') {
     s = { ...s, turns: s.turns + 1, pending: {}, attempts: {} }
-    if (d.reason?.kind === 'error') s = { ...s, last: 'fail', lastAt: number(event.time), lastTool: null }
+    if (d.reason?.kind === 'completed') s.completed++
+    if (d.reason?.kind === 'error') s = { ...s, errors:s.errors+1, last: 'fail', lastAt: number(event.time), lastTool: null }
   }
   return s
 }
 export function viewOf(s) {
   const { pending, attempts, seq, retry, turn, step, ...view } = s
-  return { ...view, activeTools: Object.keys(pending).length }
+  return { ...view, eventSeq:seq, activeTools: Object.keys(pending).length }
 }

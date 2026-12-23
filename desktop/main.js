@@ -23,8 +23,8 @@ else {
     app.dock?.hide()
     const inputState=createInputState(),inputPath=join(app.getPath('userData'),'global-input.json')
     let inputEnabled=true,inputStatus='off',input=null
-    bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },19437,{input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){expand();win.showInactive()}}})
-    try { await bridge.listen() } catch { app.quit(); return }
+    bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },selfTest?0:19437,{version:app.getVersion(),input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){expand();win.showInactive()}}})
+    const port=await bridge.listen()
     const initialDisplay=screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     win = new BrowserWindow({ ...placeOnDisplay(initialDisplay), transparent: true, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, nodeIntegration: false, sandbox: true } })
     win.setAlwaysOnTop(true, 'floating')
@@ -124,10 +124,10 @@ else {
       await rename(temp,path)
     }
     if(selfTest){
-      try{await runNativeSelfTest({win,screen,token:bridge.token,reportPath:process.env.EMOTION_PET_SELF_TEST_REPORT,trayImages:[{name:'tray-mac-template',image:createTrayImage(nativeImage,'darwin')},{name:'tray-windows-light',image:createTrayImage(nativeImage,'win32',false)},{name:'tray-windows-dark',image:createTrayImage(nativeImage,'win32',true)}]});app.quit()}
+      try{await runNativeSelfTest({win,screen,port,version:app.getVersion(),token:bridge.token,reportPath:process.env.EMOTION_PET_SELF_TEST_REPORT,trayImages:[{name:'tray-mac-template',image:createTrayImage(nativeImage,'darwin')},{name:'tray-windows-light',image:createTrayImage(nativeImage,'win32',false)},{name:'tray-windows-dark',image:createTrayImage(nativeImage,'win32',true)}]});app.quit()}
       catch(error){console.error('Desktop self-test failed:',error.message);app.exit(1)}
     }
-  }).catch(error=>{console.error('Emotion Pet startup failed:',error?.message||error);app.quit()})
+  }).catch(error=>{console.error('Emotion Pet startup failed:',error?.message||error);app.exit(1)})
   app.on('window-all-closed', () => app.quit())
   app.on('before-quit', () => { clearTimeout(timer); clearInterval(pointerTimer);clearInterval(dragTimer); clearInterval(staleTimer);tray?.destroy(); bridge?.close();if(process.env.EMOTION_PET_METADATA)void readFile(process.env.EMOTION_PET_METADATA,'utf8').then(v=>{if(JSON.parse(v).pid===process.pid)return unlink(process.env.EMOTION_PET_METADATA)}).catch(()=>{}) })
 }

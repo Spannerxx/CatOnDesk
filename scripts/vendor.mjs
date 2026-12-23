@@ -20,6 +20,16 @@ cat = cat.replace('const tiltT = asleep ?', "const tiltT = taskMood === 'dancing
 cat = companionRigSource+'\n'+cat
 cat = cat.replace('  coats: COATS.map', `  releasePet: endPet,
   setCompanion(config) { companionRig.update(config); },
+  setAppearance(value) {
+    const palette={...COATS[coatIndex(value.base)],...value.colors};
+    if(pendingHandoff) pendingHandoff.palette=palette;else applyCoat(palette);
+    resumeFrameLoop();
+  },
+  performIdle(action) {
+    const now=performance.now();
+    if(taskMood!=='idle'||reduceMotion||!['stretch','loaf','lookL','tilt','pounce'].includes(action)||now-S.lastInput<3000)return;
+    S.act=action;S.actUntil=now+4000;S.nextAct=now+8000;resumeFrameLoop();
+  },
   setTaskMood(mood) {
     if (mood === taskMood) return;
     const previous = taskMood; taskMood = mood;

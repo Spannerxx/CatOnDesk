@@ -4,11 +4,11 @@ window.__ModuleLoader__.load({ id: '@local/emotion-pet', factory(require) {
 // src/core/projection.js
 /** Pure event projection. No prompt bodies, tool arguments or secrets are retained. */
 const number = v => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(v))) : 0
-const initialState = () => ({ calls: 0, ok: 0, fail: 0, turns: 0, inputs: 0, tokens: 0, last: null, lastTool: null, lastAt: 0, pending: {}, attempts: {}, retry: 0, turn: -1, step: -1, seq: -1 })
+const initialState = () => ({ calls: 0, ok: 0, fail: 0, turns: 0, completed:0, errors:0, inputs: 0, tokens: 0, last: null, lastTool: null, lastAt: 0, pending: {}, attempts: {}, retry: 0, turn: -1, step: -1, seq: -1 })
 const stateSchema = { parse(v) {
   const s = initialState()
   if (!v || typeof v !== 'object') return s
-  for (const k of ['calls','ok','fail','turns','inputs','tokens','lastAt','retry']) s[k] = number(v[k])
+  for (const k of ['calls','ok','fail','turns','completed','errors','inputs','tokens','lastAt','retry']) s[k] = number(v[k])
   for (const k of ['turn','step','seq']) s[k] = Number.isSafeInteger(v[k]) ? v[k] : -1
   s.last = ['ok','fail'].includes(v.last) ? v.last : null
   s.lastTool = typeof v.lastTool === 'string' ? v.lastTool.slice(0, 120) : null
@@ -46,13 +46,14 @@ function fold(input, event) {
   }
   if (event.type === 'turn/end') {
     s = { ...s, turns: s.turns + 1, pending: {}, attempts: {} }
-    if (d.reason?.kind === 'error') s = { ...s, last: 'fail', lastAt: number(event.time), lastTool: null }
+    if (d.reason?.kind === 'completed') s.completed++
+    if (d.reason?.kind === 'error') s = { ...s, errors:s.errors+1, last: 'fail', lastAt: number(event.time), lastTool: null }
   }
   return s
 }
 function viewOf(s) {
   const { pending, attempts, seq, retry, turn, step, ...view } = s
-  return { ...view, activeTools: Object.keys(pending).length }
+  return { ...view, eventSeq:seq, activeTools: Object.keys(pending).length }
 }
 
 // src/core/catalog.js
@@ -81,6 +82,249 @@ const ACTIONS = {
   feed: { xp: 12, points: 0, cost: 8, cooldown: 60000, mood: 'eating' },
   play: { xp: 15, points: 3, cost: 0, cooldown: 60000, mood: 'playing' },
   dance: { xp: 8, points: 1, cost: 0, cooldown: 45000, mood: 'dancing' },
+}
+
+// src/core/life.js
+
+const GIFTS = [
+  {id:'leaf',name:'窗边小叶子',color:'#9fb995'},
+  {id:'yarn',name:'暖橘毛线球',color:'#d7a375'},
+  {id:'feather',name:'薰衣草羽毛',color:'#c4b5d7'},
+  {id:'shell',name:'奶油小贝壳',color:'#e2c7ba'},
+  {id:'star',name:'小星星纪念牌',color:'#d6bc7c'},
+  {id:'bell',name:'银色小铃铛',color:'#b9c9cc'},
+]
+const HOME_SLOTS=['left','right','shelf']
+const LIFE_ACTIONS=['journal-pin','home-place','life-settings','coat-save','coat-select','coat-delete','project-create','project-bind','project-finish']
+const HABITS=['pet','feed','play','dance']
+const count=value=>Number.isSafeInteger(value)?Math.max(0,value):0
+const stamp=value=>Math.min(count(value),8640000000000000)
+const clean=(value,max=120)=>typeof value==='string'?value.replace(/[\u0000-\u001f]/g,'').trim().slice(0,max):''
+const list=value=>Array.isArray(value)?value:[]
+const entries=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.entries(value):[]
+const giftType=id=>GIFTS.some(g=>g.id===id)
+const idOf=id=>typeof id==='string'&&/^[a-zA-Z0-9_.:-]{1,250}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id)
+const dedup=rows=>[...new Map(rows.map(row=>[row.id,row])).values()]
+function trimJournal(rows) {
+  const sorted=dedup(rows).sort((a,b)=>a.at-b.at)
+  const pinned=sorted.filter(e=>e.pinned).slice(-50)
+  return [...pinned,...sorted.filter(e=>!e.pinned).slice(-(200-pinned.length))].sort((a,b)=>a.at-b.at)
+}
+
+const normalizeHabits=value=>Object.fromEntries(HABITS.map(id=>[id,Math.min(10000,count(value?.[id]))]))
+function normalizeAppearance(value) {
+  if(!SKINS.some(s=>s.id===value?.baseSkin))return null
+  const colors=Object.fromEntries(['fur','eye','eye2'].filter(key=>typeof value.colors?.[key]==='string'&&/^#[\da-f]{6}$/i.test(value.colors[key])).map(key=>[key,value.colors[key].toLowerCase()]))
+  return Object.keys(colors).length?{baseSkin:value.baseSkin,colors}:null
+}
+function normalizeHomeItems(value) {
+  const seenSlots=new Set(),seenTypes=new Set()
+  return list(value).slice(0,12).filter(row=>{
+    if(!HOME_SLOTS.includes(row?.slot)||!giftType(row.type)||seenSlots.has(row.slot)||seenTypes.has(row.type))return false
+    seenSlots.add(row.slot)
+    seenTypes.add(row.type)
+    return true
+  }).map(({slot,type})=>({slot,type}))
+}
+function normalizeGiftNotice(value,now=Date.now()) {
+  const at=stamp(value?.at)
+  return giftType(value?.type)&&idOf(value.id)&&at>0&&at<=now&&now-at<12000?{id:value.id,type:value.type,at}:null
+}
+function newLife() {
+  return {startedAt:0,habits:normalizeHabits(),journal:[],seen:{},levelMilestone:0,completed:0,gifts:[],ownedGifts:[],giftDay:'',giftToday:0,home:{left:null,right:null,shelf:null},autonomy:true,coats:[],selectedCoat:null,projects:[],bindings:{}}
+}
+function normalizeLife(value) {
+  const s=newLife(),v=value||{}
+  s.startedAt=stamp(v.startedAt)
+  for(const key of ['completed','levelMilestone'])s[key]=count(v[key])
+  s.giftDay=typeof v.giftDay==='string'&&/^\d{4}-\d\d-\d\d$/.test(v.giftDay)?v.giftDay:''
+  s.giftToday=Math.min(3,count(v.giftToday))
+  s.habits=normalizeHabits(v.habits)
+  s.autonomy=v.autonomy!==false
+  s.seen=Object.fromEntries(entries(v.seen).filter(([id])=>idOf(id)).slice(-2000).map(([id,row])=>[id,{completed:count(row?.completed),errors:count(row?.errors),needsRecovery:row?.needsRecovery===true,seq:count(row?.seq)}]))
+  s.journal=trimJournal(list(v.journal).filter(x=>idOf(x?.id)).map(x=>({id:x.id,kind:clean(x.kind,24),title:clean(x.title),at:stamp(x.at),pinned:x.pinned===true})))
+  s.gifts=dedup(list(v.gifts).filter(x=>idOf(x?.id)&&giftType(x.type)).map(x=>({id:x.id,type:x.type,at:stamp(x.at)}))).sort((a,b)=>a.at-b.at).slice(-240)
+  s.ownedGifts=GIFTS.filter(g=>s.gifts.some(x=>x.type===g.id)||list(v.ownedGifts).includes(g.id)).map(g=>g.id)
+  for(const {slot,type} of normalizeHomeItems(HOME_SLOTS.map(slot=>({slot,type:v.home?.[slot]}))))if(s.ownedGifts.includes(type))s.home[slot]=type
+  s.coats=dedup(list(v.coats).flatMap(row=>{
+    const appearance=normalizeAppearance(row)
+    return appearance&&idOf(row.id)?[{id:row.id,name:clean(row.name,24)||'我的猫',...appearance}]:[]
+  })).slice(-12)
+  s.selectedCoat=s.coats.some(coat=>coat.id===v.selectedCoat)?v.selectedCoat:null
+  s.projects=dedup(list(v.projects).filter(row=>idOf(row?.id)).map(row=>({id:row.id,title:clean(row.title,60)||'共同项目',completed:count(row.completed),finishedAt:stamp(row.finishedAt)}))).slice(-20)
+  s.bindings=Object.fromEntries(entries(v.bindings).filter(([id,pid])=>idOf(id)&&s.projects.some(p=>p.id===pid&&!p.finishedAt)).slice(-2000))
+  return s
+}
+function remember(state,id,kind,title,now) {
+  if(!state.journal.some(row=>row.id===id))state.journal=trimJournal([...state.journal,{id,kind,title,at:now,pinned:false}])
+}
+function begin(state,now) {
+  if(state.startedAt)return
+  state.startedAt=now
+  remember(state,'welcome','milestone','从今天开始，留下我们的共同回忆',now)
+}
+function give(state,id,type,now) {
+  if(state.gifts.some(row=>row.id===id))return
+  state.gifts=[...state.gifts,{id,type,at:now}].slice(-240)
+  if(!state.ownedGifts.includes(type))state.ownedGifts.push(type)
+  remember(state,'gift:'+id,'gift','收到'+GIFTS.find(g=>g.id===type).name,now)
+}
+function giftFor(id) {
+  let index=0
+  for(const char of id)index=(index*31+char.charCodeAt(0))%65521
+  return GIFTS[index%GIFTS.length].id
+}
+function observeLife(profile,snapshots,now,level,liveTurn=null,priorSessions=null) {
+  const state=normalizeLife(profile.life)
+  let changed=!state.startedAt
+  begin(state,now)
+  for(const [id,view] of snapshots) {
+    if(!idOf(id)||!Number.isSafeInteger(view?.completed)||!Number.isSafeInteger(view?.errors))continue
+    const completed=count(view.completed),errors=count(view.errors),seq=count(view.eventSeq)
+    const stored=Object.hasOwn(state.seen,id)?state.seen[id]:null
+    if(stored&&stored.completed>=completed&&stored.errors>=errors)continue
+    const priorTurns=priorSessions&&Object.hasOwn(priorSessions,id)?priorSessions[id].turns:undefined
+    const isNewLiveTurn=Number.isSafeInteger(view.turns)&&(view.turns>(priorTurns||0))
+    const old=stored??{completed:Math.max(0,completed-(isNewLiveTurn&&liveTurn==='completed'?1:0)),errors:Math.max(0,errors-(isNewLiveTurn&&liveTurn==='error'?1:0))}
+    const successes=Math.max(0,completed-old.completed),failures=Math.max(0,errors-old.errors)
+    state.seen[id]={completed:Math.max(completed,old.completed),errors:Math.max(errors,old.errors),needsRecovery:!successes&&Boolean(failures||old.needsRecovery),seq:Math.max(seq,old.seq||0)}
+    changed=true
+    if(!successes)continue
+    state.completed+=successes
+    if(state.completed===successes)remember(state,'first-task','milestone','第一次共同完成任务',now)
+    const project=state.projects.find(row=>row.id===state.bindings[id]&&!row.finishedAt)
+    if(project)project.completed+=successes
+    const event='task:'+id+':'+completed
+    remember(state,event,'task',successes>1?'一起完成了 '+successes+' 轮任务':'又一起完成了一轮任务',now)
+    if(old.needsRecovery||failures)remember(state,'recover:'+id+':'+completed,'recovery','遇到问题后，我们又向前走了一步',now)
+    const day=new Date(now).toISOString().slice(0,10)
+    if(day>state.giftDay){state.giftDay=day;state.giftToday=0}
+    if(day===state.giftDay&&state.giftToday<3){
+      give(state,event,giftFor(event),now)
+      state.giftToday++
+    }
+  }
+  const milestone=Math.floor(level/10)*10
+  if(milestone>state.levelMilestone){
+    state.levelMilestone=milestone
+    remember(state,'level:'+milestone,'milestone','一起长到 Lv.'+milestone,now)
+    changed=true
+  }
+  return changed?{...profile,life:normalizeLife(state)}:profile
+}
+function trainLife(profile,id,now) {
+  const state=normalizeLife(profile.life)
+  if(!HABITS.includes(id))return profile
+  begin(state,now)
+  const n=++state.habits[id]
+  if([1,5,20,50].includes(n))remember(state,'habit:'+id+':'+n,'habit',({pet:'一起摸摸',feed:'一起开饭',play:'一起玩耍',dance:'一起庆祝'})[id]+' · 第 '+n+' 次',now)
+  return {...profile,life:normalizeLife(state)}
+}
+function manageLife(profile,action,payload,now) {
+  const state=normalizeLife(profile.life),fail=error=>({profile,error})
+  begin(state,now)
+  switch(action) {
+    case 'journal-pin': {
+      const entry=state.journal.find(row=>row.id===payload.id)
+      if(!entry||typeof payload.pinned!=='boolean')return fail('invalid')
+      if(payload.pinned&&!entry.pinned&&state.journal.filter(row=>row.pinned).length>=50)return fail('capacity')
+      entry.pinned=payload.pinned
+      break
+    }
+    case 'home-place': {
+      const {slot,type}=payload
+      if(!HOME_SLOTS.includes(slot))return fail('invalid')
+      if(type!==null&&!state.ownedGifts.includes(type))return fail('locked')
+      for(const old of HOME_SLOTS)if(state.home[old]===type)state.home[old]=null
+      state.home[slot]=type
+      break
+    }
+    case 'life-settings':
+      if(typeof payload.autonomy!=='boolean')return fail('invalid')
+      state.autonomy=payload.autonomy
+      break
+    case 'coat-save': {
+      const appearance=normalizeAppearance(payload),name=clean(payload.name,24)
+      if(!appearance||!name||!idOf(payload.id))return fail('invalid')
+      if(!profile.owned.includes(appearance.baseSkin))return fail('locked')
+      if(state.coats.length>=12&&!state.coats.some(row=>row.id===payload.id))return fail('capacity')
+      state.coats=[...state.coats.filter(row=>row.id!==payload.id),{id:payload.id,name,...appearance}]
+      state.selectedCoat=payload.id
+      profile={...profile,skin:appearance.baseSkin}
+      break
+    }
+    case 'coat-select': {
+      if(payload.id===null){state.selectedCoat=null;break}
+      const coat=state.coats.find(row=>row.id===payload.id)
+      if(!coat||!profile.owned.includes(coat.baseSkin))return fail('locked')
+      state.selectedCoat=coat.id
+      profile={...profile,skin:coat.baseSkin}
+      break
+    }
+    case 'coat-delete':
+      state.coats=state.coats.filter(row=>row.id!==payload.id)
+      if(state.selectedCoat===payload.id)state.selectedCoat=null
+      break
+    case 'project-create': {
+      const title=clean(payload.title,60)
+      if(!idOf(payload.id)||!title)return fail('invalid')
+      if(state.projects.some(row=>row.id===payload.id))return fail('exists')
+      if(state.projects.length>=20)return fail('capacity')
+      state.projects.push({id:payload.id,title,completed:0,finishedAt:0})
+      break
+    }
+    case 'project-bind':
+      if(!idOf(payload.sessionId))return fail('invalid')
+      if(payload.projectId===null){delete state.bindings[payload.sessionId];break}
+      if(!state.projects.some(row=>row.id===payload.projectId&&!row.finishedAt))return fail('invalid')
+      state.bindings[payload.sessionId]=payload.projectId
+      break
+    case 'project-finish': {
+      const project=state.projects.find(row=>row.id===payload.id)
+      if(!project)return fail('invalid')
+      if(!project.completed)return fail('empty-project')
+      if(!project.finishedAt){
+        project.finishedAt=now
+        remember(state,'project:'+project.id,'project','共同完成项目 · '+project.title,now)
+        give(state,'project:'+project.id,'star',now)
+      }
+      break
+    }
+    default:return fail('invalid')
+  }
+  return {profile:{...profile,life:normalizeLife(state)}}
+}
+function mergeLife(current,backup) {
+  const a=normalizeLife(current),b=normalizeLife(backup)
+  const seen={...b.seen}
+  for(const [id,row] of Object.entries(a.seen)){
+    const old=seen[id]
+    seen[id]={...(!old||row.seq>=old.seq?row:old),completed:Math.max(row.completed,old?.completed||0),errors:Math.max(row.errors,old?.errors||0)}
+  }
+  const projects=new Map(b.projects.map(p=>[p.id,p]))
+  for(const project of a.projects){
+    const old=projects.get(project.id)
+    projects.set(project.id,old?{...project,completed:Math.max(project.completed,old.completed),finishedAt:Math.max(project.finishedAt,old.finishedAt)}:project)
+  }
+  const giftDay=a.giftDay>b.giftDay?a.giftDay:b.giftDay
+  return normalizeLife({
+    ...(a.startedAt?a:b),seen,giftDay,
+    giftToday:Math.max(a.giftDay===giftDay?a.giftToday:0,b.giftDay===giftDay?b.giftToday:0),
+    completed:Math.max(a.completed,b.completed),levelMilestone:Math.max(a.levelMilestone,b.levelMilestone),
+    habits:Object.fromEntries(HABITS.map(key=>[key,Math.max(a.habits[key],b.habits[key])])),
+    journal:dedup([...b.journal,...a.journal]),gifts:dedup([...b.gifts,...a.gifts]),
+    ownedGifts:[...new Set([...a.ownedGifts,...b.ownedGifts])],
+    coats:dedup([...b.coats,...a.coats]),projects:[...projects.values()],bindings:{...b.bindings,...a.bindings},
+  })
+}
+function lifeView(profile,now=Date.now()) {
+  const state=profile.life||newLife()
+  const coat=state.coats.find(row=>row.id===state.selectedCoat&&row.baseSkin===profile.skin)
+  return {
+    habits:normalizeHabits(state.habits),autonomy:state.autonomy,
+    homeItems:HOME_SLOTS.filter(slot=>state.home[slot]).map(slot=>({slot,type:state.home[slot]})),
+    appearance:coat?normalizeAppearance(coat):null,giftNotice:normalizeGiftNotice(state.gifts.at(-1),now),
+  }
 }
 
 // src/core/companion.js
@@ -118,7 +362,7 @@ function normalizeCompanion(value,interactions=0){
 function companionView(profile,level){
  const care=normalizeCompanion(profile.companion,profile.interactions)
  const bond=care.affection>=500?'心有灵犀':care.affection>=180?'亲密伙伴':care.affection>=60?'渐渐熟悉':'初次相伴'
- return {...care,stage:stageFor(level).id,bond}
+ return {...care,stage:stageFor(level).id,bond,...lifeView(profile)}
 }
 function behaviorProfile(companion){
  const stage=STAGES.find(s=>s.id===companion?.stage)||STAGES[0]
@@ -126,6 +370,10 @@ function behaviorProfile(companion){
  const personality=companion?.personality
  const preferred=personality==='playful'?['tail','tilt','pounce','ear']:personality==='curious'?['lookL','lookR','tilt','groom']:['lick','stretch','loaf','curl','yawn']
  const pool=[...allowed,...preferred.filter(id=>allowed.includes(id))]
+ const habits=normalizeHabits(companion?.habits)
+ if(habits.pet>=5)pool.push('tilt','tail')
+ if(habits.feed>=3)pool.push('lick')
+ if(habits.play>=3&&allowed.includes('pounce'))pool.push('pounce','pounce')
  const closeness=Math.max(0,Math.min(1000,Number(companion?.affection)||0))/1000
  const interval=personality==='playful'?[6500,12000]:personality==='curious'?[8500,16500]:[12000,23000]
  return {pool,min:Math.round(interval[0]*(1-.15*closeness)),max:Math.round(interval[1]*(1-.15*closeness))}
@@ -142,11 +390,12 @@ function growth(xp) {
 }
 const earnedXP = m => Math.floor(number(m.tokens) / 1000) * 2 + number(m.inputs) * 12 + number(m.turns) * 8 + number(m.calls) * 2
 const earnedPoints = m => Math.floor(number(m.tokens) / 5000) + number(m.inputs) * 3 + number(m.turns) * 2 + Math.floor(number(m.calls) / 5)
-function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion() } }
+function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion(), life:newLife() } }
 function normalizeProfile(v) {
   const p = newProfile()
   if (!v || typeof v !== 'object') return p
   for (const k of ['bonusXP','bonusPoints','spent','interactions','focusUntil']) p[k] = number(v[k])
+  p.life=normalizeLife(v.life)
   p.companion=normalizeCompanion(v.companion,p.interactions)
   for (const k of METRICS) p.metrics[k] = number(v.metrics?.[k])
   if (v.sessions && typeof v.sessions === 'object' && !Array.isArray(v.sessions)) p.sessions = Object.fromEntries(Object.entries(v.sessions).map(([id, m]) => [id, Object.fromEntries(METRICS.map(k => [k, number(m?.[k])]))]))
@@ -244,6 +493,28 @@ function createCompletionTracker(){
  },reset(){entries.clear();connected=false}}
 }
 
+// src/core/director.js
+/** Presentation only. Never changes rewards or overrides a task state. */
+function createIdleDirector() {
+  let next=null,index=0,current=null
+  return {
+    observe({mood,enabled,habits={},reduced=false},now=Date.now()) {
+      if(!enabled||reduced||mood!=='idle'){current=null;next=now+60000;return null}
+      if(next===null){next=now+60000;return null}
+      if(current?.until>now)return current
+      if(now<next)return null
+      const choices=[['stretch','陪你伸个懒腰。'],['loaf','我在这里，慢慢来。'],['lookL','今天也想陪你做点有趣的事。']]
+      if(habits.play>=3)choices.push(['pounce','要不要陪我玩一小会儿球？'])
+      if(habits.pet>=5)choices.push(['tilt','我记得你喜欢这样摸摸。'])
+      const [action,caption]=choices[index++%choices.length]
+      current={action,caption,id:'idle:'+now,until:now+5000}
+      next=now+120000
+      return current
+    },
+    reset(){next=null;current=null},
+  }
+}
+
 // src/core/status.js
 const MOODS = {
   idle: ['空闲陪伴', 'Resting', '今天也一起创造点什么吧。'],
@@ -327,11 +598,16 @@ function createStore(storage, events) {
 /** Browser projection of the host ledger. All economic decisions stay on the host. */
 function createHostStore(transport,legacy){
  let state=legacy.get(),ready=false,problem='',disposed=false,tail=Promise.resolve(),init=null
+ let activityCursor=0
  const listeners=new Set(),notify=()=>listeners.forEach(fn=>fn())
  const apply=result=>{if(!disposed){state=result.profile;ready=true;problem='';notify()}return result}
  const start=()=>{
   if(init)return init
-  const pending=Promise.resolve().then(()=>transport('migrate',{profile:legacy.get()})).then(apply)
+  const pending=Promise.resolve().then(()=>{
+   const old=legacy.get()
+   const settings=Object.fromEntries(['visible','position','dock','prefs','favorites','names'].map(key=>[key,old[key]]))
+   return transport('migrate',{profile:settings})
+  }).then(apply)
   init=pending
   pending.catch(e=>{if(init===pending)init=null;if(!disposed){problem=String(e.message||e);notify()}})
   return pending
@@ -341,7 +617,12 @@ function createHostStore(transport,legacy){
  return {get:()=>state,persisted:()=>ready&&!problem,ready:()=>ready,error:()=>problem,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},
   start,
   command(action,payload={}){const requestId=payload.requestId||globalThis.crypto.randomUUID();return enqueue(()=>invoke(action,{...payload,requestId}))},
-  sync(snapshots){return enqueue(()=>invoke('sync',{snapshots}))},
+  sync(snapshots){return enqueue(()=>{
+   if(activityCursor>=snapshots.length)activityCursor=0
+   const sessionIds=snapshots.slice(activityCursor,activityCursor+24).map(([id])=>id)
+   activityCursor+=sessionIds.length
+   return invoke('refresh',{sessionIds})
+  })},
   update(fn){return enqueue(async()=>{
    await invoke('read',{});const next=fn(state)
    const patch={};for(const key of ['visible','position','dock','prefs','favorites','names','focusUntil'])if(JSON.stringify(next[key])!==JSON.stringify(state[key]))patch[key]=next[key]
@@ -530,11 +811,58 @@ function createCompanionRig(THREE,{actorRoot,head,torso,scene}){
   oval(bed,color,0,.015,.2,1.08,.085,.69)
   if(id!=='bed-cloud'){const rim=ring(bed,dark,.04,.85,.105,1.32,.83);rim.position.z=.15}
  }
- let target={scale:1,head:1},headFactor=1,initialized=false
+ const props = new Map()
+ const giftColors={leaf:'#9fb995',yarn:'#d7a375',feather:'#c4b5d7',shell:'#e2c7ba',star:'#d6bc7c',bell:'#b9c9cc'}
+ function giftMesh(type,parent){
+  const color=giftColors[type]
+  if(type==='yarn'){
+   oval(parent,color,0,.13,0,.16,.16,.16)
+   for(let i=0;i<3;i++){
+    const loop=new THREE.Mesh(new THREE.TorusGeometry(.16,.01,6,24),soft('#f3ddc6'))
+    loop.rotation.set(i*.8,.5+i,0);loop.position.y=.13;parent.add(loop)
+   }
+  }else if(type==='leaf'){
+   const leaf=oval(parent,color,0,.1,0,.22,.04,.10);leaf.rotation.z=.45
+   oval(parent,'#748c6a',-.08,.05,0,.13,.014,.015)
+  }else if(type==='feather'){
+   const feather=oval(parent,color,0,.16,0,.09,.23,.035);feather.rotation.z=-.45
+  }else if(type==='shell'){
+   for(let i=0;i<5;i++)oval(parent,i%2?color:'#f3e1d7',(i-2)*.055,.10-Math.abs(i-2)*.01,0,.045,.15,.08)
+  }else if(type==='bell'){
+   oval(parent,color,0,.12,0,.15,.15,.12);oval(parent,'#85999d',0,.025,.02,.17,.035,.13)
+  }else{
+   const shape=new THREE.Shape()
+   for(let i=0;i<10;i++){
+    const angle=i*Math.PI/5+Math.PI/2,radius=i%2?.095:.20
+    shape[i===0?'moveTo':'lineTo'](Math.cos(angle)*radius,Math.sin(angle)*radius)
+   }
+   shape.closePath()
+   const star=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.045,bevelEnabled:false}),soft(color))
+   star.position.y=.18;parent.add(star)
+  }
+ }
+ for(const [slot,x,y,z] of [['left',-1.08,.10,.85],['right',1.08,.10,.85],['shelf',-.95,.65,-.15],['delivery',-.5,.12,.90]]){
+  const parent=group('gift:'+slot,scene);parent.position.set(x,y,z)
+  const meshes=new Map()
+  props.set(slot,{parent,meshes})
+ }
+ let giftUntil=0,homeHasYarn=false
+  let target={scale:1,head:1},headFactor=1,initialized=false
  const behavior={pool:['lookL','lookR','tilt','lick','stretch'],min:12000,max:23000}
  return {behavior,update(config={}){
   target={scale:config.scale||1,head:config.head||1}
-  for(const [id,node]of groups)node.visible=Object.values(config.equipped||{}).includes(id)
+  for(const [id,node]of groups)if(!id.startsWith('gift:'))node.visible=Object.values(config.equipped||{}).includes(id)
+  giftUntil=config.giftNotice?config.giftNotice.at+12000:0
+  homeHasYarn=false
+  for(const [slot,{parent,meshes}] of props){
+   const type=slot==='delivery'?config.giftNotice?.type:config.homeItems?.find(item=>item.slot===slot)?.type
+   if(type&&giftColors[type]&&!meshes.has(type)){
+    const mesh=new THREE.Group();giftMesh(type,mesh);parent.add(mesh);meshes.set(type,mesh)
+   }
+   parent.visible=meshes.has(type)
+   for(const [id,mesh] of meshes)mesh.visible=id===type
+   if(type==='yarn'&&slot!=='delivery')homeHasYarn=true
+  }
   if(config.behavior)Object.assign(behavior,config.behavior)
   if(!initialized){actorRoot.scale.setScalar(target.scale);headFactor=target.head;initialized=true}
  },frame(dt,t,reduced,shape){
@@ -543,8 +871,12 @@ function createCompanionRig(THREE,{actorRoot,head,torso,scene}){
   actorRoot.scale.setScalar(size)
   headFactor+=(target.head-headFactor)*easing
   head.scale.set(shape.headSize*shape.headW*headFactor,shape.headSize*shape.headH*headFactor,shape.headSize*headFactor)
+  if(giftUntil&&Date.now()>=giftUntil){props.get('delivery').parent.visible=false;giftUntil=0}
+  if(homeHasYarn&&!reduced){
+   for(const [slot,{meshes}] of props)if(slot!=='delivery'&&meshes.get('yarn')?.visible)meshes.get('yarn').rotation.y=.25*Math.sin(t/900)
+  }
   ribbon.rotation.z=.22+(reduced?0:Math.sin(t/1300)*.025)
- },transitioning(){return Math.abs(actorRoot.scale.x-target.scale)>.001||Math.abs(headFactor-target.head)>.001}}
+ },transitioning(){return Boolean(giftUntil)||Math.abs(actorRoot.scale.x-target.scale)>.001||Math.abs(headFactor-target.head)>.001}}
 }
 
 // Generated by scripts/gen-cat3d.py from scripts/cat3d-source.html. Do not edit.
@@ -1655,6 +1987,16 @@ const renderCaptureFrame = opacity => {
 return {
   releasePet: endPet,
   setCompanion(config) { companionRig.update(config); },
+  setAppearance(value) {
+    const palette={...COATS[coatIndex(value.base)],...value.colors};
+    if(pendingHandoff) pendingHandoff.palette=palette;else applyCoat(palette);
+    resumeFrameLoop();
+  },
+  performIdle(action) {
+    const now=performance.now();
+    if(taskMood!=='idle'||reduceMotion||!['stretch','loaf','lookL','tilt','pounce'].includes(action)||now-S.lastInput<3000)return;
+    S.act=action;S.actUntil=now+4000;S.nextAct=now+8000;resumeFrameLoop();
+  },
   setTaskMood(mood) {
     if (mood === taskMood) return;
     const previous = taskMood; taskMood = mood;
@@ -1758,7 +2100,7 @@ function bindPageKeyboard(onKeys, target = window, page = document) {
 function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   const api = factory(host,{ coat:COAT_MAP[initial.skin] || 'siamese', idleActions:true, pixelRatio:Math.min(devicePixelRatio || 1,1.5),onError })
   if (!api) throw new Error('WebGL unavailable')
-  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey=''
+  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey='',appearanceKey='',cueKey=''
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let heldKeys = new Set(),lastLocalInput=-Infinity
   api.setOptions({followKeys:true,showKeyLabels:false})
@@ -1773,11 +2115,22 @@ function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   },380)
   function update(value) {
     mood = value.mood || 'idle'; prefs = value.prefs || {}
-    const companion=normalizeCompanion(value.companion),stage=stageFor(value.level||1)
+    const companion={...normalizeCompanion(value.companion),habits:normalizeHabits(value.companion?.habits),homeItems:normalizeHomeItems(value.companion?.homeItems),giftNotice:normalizeGiftNotice(value.companion?.giftNotice)}
+    const stage=stageFor(value.level||1)
     const nextCompanionKey=JSON.stringify([companion,stage.id])
     if(nextCompanionKey!==companionKey){companionKey=nextCompanionKey;api.setCompanion?.({...companion,scale:stage.scale,head:stage.head,behavior:behaviorProfile({...companion,stage:stage.id})})}
     if(value.skin !== currentSkin) { currentSkin=value.skin; api.switchCoat(COAT_MAP[value.skin] || 'siamese') }
+    const appearance=normalizeAppearance(value.companion?.appearance)
+    const key=JSON.stringify([currentSkin,appearance])
+    if(key!==appearanceKey){
+      appearanceKey=key
+      api.setAppearance?.({base:COAT_MAP[currentSkin]||'siamese',colors:appearance?.baseSkin===currentSkin?appearance.colors:{}})
+    }
     api.setTaskMood(mood)
+    if(value.cue?.id!==cueKey){
+      cueKey=value.cue?.id||''
+      if(value.cue?.until>Date.now()&&!reduced.matches&&prefs.idle!==false)api.performIdle?.(value.cue.action)
+    }
     const operational=['coding','thinking','waiting','error','loading'].includes(mood)
     const nextKey=JSON.stringify([prefs,operational])
     if(nextKey === optionsKey) return
@@ -1790,14 +2143,14 @@ function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   return { update, typingPulse,pointerInput, headAt:(x,y)=>api.headSideAt(x,y), releasePet:()=>api.releasePet(), dispose() { disposed=true;clearInterval(timer);unbind();unsubscribe();api.destroy() } }
 }
 function createThreeArt(React,h,Fallback) {
-  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource}) {
+  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue}) {
     const host=React.useRef(null),control=React.useRef(null),headPress=React.useRef(false),[failed,setFailed]=React.useState(false)
-    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource}
+    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource,cue});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource,cue}
     React.useEffect(()=>{
       try { control.current=mount3DPet(host.current,latest.current,()=>setFailed(true)) } catch {setFailed(true)}
       return ()=>{control.current?.dispose();control.current=null}
     },[])
-    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level])
+    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level,cue])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
     if(failed)return h(Fallback,{skin,mood,size})
@@ -1819,9 +2172,107 @@ function drop(x, y, width, height) {
   return { position: { x: maxX ? x / maxX : 0, y: maxY ? y / maxY : 0 }, dock }
 }
 
+// src/ui/life-panel.js
+
+function createLifePanel(React,h) {
+  const tabs=[['diary','陪伴日记'],['home','礼物与小窝'],['game','逗猫球'],['coats','我的猫咪'],['projects','共同项目']]
+  const slots={left:'左边',right:'右边',shelf:'展示位'}
+  const errors={invalid:'操作无效',locked:'尚未解锁',capacity:'数量已达到上限',exists:'已经存在',cooldown:'玩耍或逗猫球正在冷却，请稍后再开始',expired:'这局已结束',stale:'小球已换位置',miss:'差一点，找找小球', 'too-fast':'等小球停稳再点','empty-project':'先绑定会话并共同完成一轮任务'}
+  const button=(label,fn,props={})=>h('button',{type:'button',onClick:fn,...props},label)
+  const row=(...children)=>h('div',{className:'ep-row'},...children)
+  function card(key,title,detail,...actions) {
+    return h('article',{key,className:'ep-memory'},h('div',null,h('strong',null,title),h('small',null,detail)),row(...actions))
+  }
+  return function LifePanel({profile,command,tasks}) {
+    const state=profile.life
+    const [page,setPage]=React.useState('diary'),[pinnedOnly,setPinnedOnly]=React.useState(false)
+    const [notice,setNotice]=React.useState(''),[game,setGame]=React.useState(null),[now,setNow]=React.useState(Date.now()),[pending,setPending]=React.useState(false)
+    const busy=React.useRef(false),[gameReady,setGameReady]=React.useState(false)
+    const [name,setName]=React.useState('我的猫'),[baseSkin,setBase]=React.useState(profile.skin)
+    const [colors,setColors]=React.useState({fur:'#e5be8e',eye:'#719caa',eye2:'#bfa169'})
+    const [projectName,setProjectName]=React.useState(''),[sessionId,setSessionId]=React.useState('')
+    async function send(action,payload={}) {
+      if(busy.current)return null
+      busy.current=true
+      setPending(true)
+      try{
+        const response=await command(action,payload)
+        if(response.game!==undefined){setGame(response.game);setNow(Date.now())}
+        setNotice(response.error?errors[response.error]||'这次操作未完成':'已保存')
+        return response
+      }catch(error){
+        setNotice(error.message)
+        return null
+      }finally{
+        busy.current=false
+        setPending(false)
+      }
+    }
+    React.useEffect(()=>{
+      if(page!=='game')return
+      let cancelled=false
+      void command('game-state',{}).then(result=>{if(!cancelled)setGame(result.game)}).catch(error=>{if(!cancelled)setNotice(error.message)}).finally(()=>{if(!cancelled)setGameReady(true)})
+      const timer=setInterval(()=>setNow(Date.now()),250)
+      return ()=>{cancelled=true;clearInterval(timer)}
+    },[page])
+    const remaining=game?Math.max(0,Math.ceil((game.deadline-now)/1000)):0
+    const playable=game&&!game.finished&&remaining>0
+    let content
+    if(page==='diary'){
+      const entries=state.journal.filter(entry=>!pinnedOnly||entry.pinned).slice().reverse()
+      content=h('div',null,button(pinnedOnly?'查看全部':'只看收藏',()=>setPinnedOnly(!pinnedOnly)),
+        !entries.length&&h('p',null,pinnedOnly?'还没有收藏的回忆。':'从一次互动或完成一轮任务开始。'),
+        ...entries.map(entry=>card(entry.id,entry.title,new Date(entry.at).toLocaleString('zh-CN'),
+          button(entry.pinned?'★ 已收藏':'☆ 收藏',()=>send('journal-pin',{id:entry.id,pinned:!entry.pinned}),{disabled:pending}))))
+    }else if(page==='home'){
+      content=h('div',null,h('p',null,'新完成任务每天最多带来三件礼物。收到后可以摆在猫咪身边。'),
+        row(...HOME_SLOTS.map(slot=>h('div',{key:slot},
+          h('strong',null,slots[slot]+' · '+(GIFTS.find(g=>g.id===state.home[slot])?.name||'空着')),
+          button('收起来',()=>send('home-place',{slot,type:null}),{disabled:pending||!state.home[slot]})))),
+        h('div',{className:'ep-skins'},...GIFTS.map(gift=>h('article',{className:'ep-skin',key:gift.id},
+          h('span',{className:'ep-life-swatch',style:{background:gift.color}},'✦'),
+          h('strong',null,gift.name),h('p',null,state.ownedGifts.includes(gift.id)?'已收藏':'等待相遇'),
+          ...HOME_SLOTS.map(slot=>button('放到'+slots[slot],()=>send('home-place',{slot,type:gift.id}),
+            {key:slot,disabled:pending||!state.ownedGifts.includes(gift.id)||state.home[slot]===gift.id}))))),
+        h('label',null,h('input',{type:'checkbox',checked:state.autonomy,onChange:e=>send('life-settings',{autonomy:e.target.checked})}),' 空闲时主动邀请'))
+    }else if(page==='game'){
+      content=h('div',null,h('p',null,'30 秒内接住 5 次小球。完成后按玩耍冷却结算。'),
+        button('开始逗猫球',()=>send('game-start'),{disabled:!gameReady||pending||playable||totals(profile).level<4}),
+        totals(profile).level<4&&h('p',null,'Lv.4 解锁'),
+        game&&h('p',{role:'status'},game.finished?(game.rewarded?'完成啦，玩耍成长已保存。':'这局已结束。'):remaining?'已接住 '+game.round+' / 5 · '+remaining+' 秒':'时间到了。'),
+        h('div',{className:'ep-toy-board'},...Array.from({length:9},(_,target)=>button(playable&&game.target===target?'●':'',
+          ()=>send('game-hit',{id:game.id,round:game.round,target}),
+          {key:target,'aria-label':'小球位置 '+(target+1),'data-ball':playable&&game.target===target,disabled:!gameReady||pending||!playable}))))
+    }else if(page==='coats'){
+      content=h('div',null,
+        row(h('label',null,'名字 ',h('input',{value:name,maxLength:24,onChange:e=>setName(e.target.value)})),
+          h('label',null,'基础毛色 ',h('select',{value:baseSkin,onChange:e=>setBase(e.target.value)},...SKINS.filter(s=>profile.owned.includes(s.id)).map(s=>h('option',{key:s.id,value:s.id},s.name))))),
+        row(...[['fur','毛色'],['eye','左眼'],['eye2','右眼']].map(([key,label])=>h('label',{key},label+' ',h('input',{type:'color',value:colors[key],onChange:e=>setColors({...colors,[key]:e.target.value})})))),
+        row(button('保存并使用',()=>send('coat-save',{id:'coat:'+globalThis.crypto.randomUUID(),name,baseSkin,colors}),{disabled:pending||!name.trim()||state.coats.length>=12}),
+          button('恢复基础毛色',()=>send('coat-select',{id:null}),{disabled:pending||!state.selectedCoat})),
+        ...state.coats.map(coat=>card(coat.id,coat.name,SKINS.find(s=>s.id===coat.baseSkin)?.name,
+          button(state.selectedCoat===coat.id?'正在陪伴':'选择',()=>send('coat-select',{id:coat.id}),{disabled:pending||state.selectedCoat===coat.id}),
+          button('移除',()=>send('coat-delete',{id:coat.id}),{disabled:pending}))))
+    }else{
+      content=h('div',null,
+        row(h('input',{'aria-label':'项目名称',placeholder:'项目名称',value:projectName,maxLength:60,onChange:e=>setProjectName(e.target.value)}),
+          button('创建共同项目',async()=>{const result=await send('project-create',{id:'project:'+globalThis.crypto.randomUUID(),title:projectName});if(result&&!result.error)setProjectName('')},{disabled:pending||!projectName.trim()||state.projects.length>=20})),
+        h('label',null,'DSH 会话 ',h('select',{value:sessionId,onChange:e=>setSessionId(e.target.value)},h('option',{value:''},'选择会话'),
+          ...tasks.map(task=>h('option',{key:task.id,value:task.id},task.title)))),
+        ...state.projects.map(project=>card(project.id,project.title,project.completed+' 轮共同完成 · '+(project.finishedAt?'已留下纪念':'进行中'),
+          button(state.bindings[sessionId]===project.id?'解除绑定':'绑定所选会话',()=>send('project-bind',{sessionId,projectId:state.bindings[sessionId]===project.id?null:project.id}),{disabled:pending||!sessionId||Boolean(project.finishedAt)}),
+          button('结项并留下纪念',()=>send('project-finish',{id:project.id}),{disabled:pending||!project.completed||Boolean(project.finishedAt)}))))
+    }
+    return h('div',{className:'ep-life'},h('h2',null,'陪伴生活'),
+      h('div',{className:'ep-life-counts'},...[['pet','摸摸'],['feed','开饭'],['play','玩耍'],['dance','庆祝']].map(([key,title])=>h('div',{key},h('strong',null,state.habits[key]),h('span',null,title)))),
+      row(...tabs.map(([id,title])=>button(title,()=>{if(page!==id)setGameReady(false);setPage(id);setNotice('')},{key:id,'aria-pressed':page===id}))),
+      h('p',{className:'ep-muted',role:'status'},notice),content)
+  }
+}
+
 // src/ui/client.js
-function createClient(React, CSS) {
-  const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt)
+function createClient(React, CSS, version) {
+  const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt), LifePanel=createLifePanel(React,h)
   let local
   try { local = window.localStorage } catch { local = { getItem() { throw Error('storage unavailable') }, setItem() { throw Error('storage unavailable') } } }
   let hostContext=null,hostRemote=null,panelOpen=0
@@ -1830,6 +2281,7 @@ function createClient(React, CSS) {
   const update=store.update.bind(store);store.update=fn=>update(fn).catch(error=>{tell('设置未保存：'+error.message)})
   let live = { mood: 'loading', running: 0, waiting: 0, tasks: [] }, reaction = null, celebration=null, notice = '', nativeKey = '', nativeState = '未连接 / Disconnected',nativeConnected=false
   const completionTracker=createCompletionTracker()
+  const director=createIdleDirector();let idleCue=null
   const inputChannel=createInputChannel();let keyboardState='unavailable'
   const watchers = new Set()
   const publish = () => watchers.forEach(fn => fn())
@@ -1839,7 +2291,7 @@ function createClient(React, CSS) {
   async function action(id,requestId) {
     try{
       const result=await store.command('interact',{id,requestId})
-      if(result.error)tell(({locked:'等级尚未解锁',points:'积分不足',cooldown:'正在冷却'})[result.error])
+      if(result.error)tell(({locked:'等级尚未解锁',points:'积分不足',cooldown:'正在冷却','game-active':'先完成正在进行的逗猫球游戏'})[result.error])
       else{reaction={mood:result.mood,until:Date.now()+3200};tell('互动成功，成长已保存到宿主')}
     }catch(error){tell('互动未保存：'+String(error.message||error));throw error}
   }
@@ -1848,6 +2300,8 @@ function createClient(React, CSS) {
   function acceptSummary(next){
     const events=completionTracker.observe(next)
     if(events.length&&store.get().prefs.celebrations!==false){const event=events.at(-1);celebration={...event,title:events.length>1?events.length+' 项任务完成':event.title,xp:events.reduce((sum,e)=>sum+e.xp,0),points:events.reduce((sum,e)=>sum+e.points,0)}}
+    const profile=store.get()
+    idleCue=director.observe({mood:next.mood,enabled:profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
     live=next;publish()
   }
   function Celebration(){return store.get().prefs.celebrations!==false&&celebration?.until>Date.now()?h('div',{className:'ep-celebration',role:'status'},h('strong',null,'✦ 完成啦！'),h('span',null,celebration.title),h('small',null,'任务期间成长 +'+celebration.xp+' XP · +'+celebration.points+'✦')):null}
@@ -1866,7 +2320,7 @@ function createClient(React, CSS) {
   }
   async function restoreBackup(file){
     if(!file)return
-    try{if(file.size>4*1024*1024)throw Error('备份超过 4MB');await store.command('restore',{backup:JSON.parse(await file.text())});tell('备份已合并，已有成长和皮肤不会减少')}
+    try{if(file.size>4*1024*1024)throw Error('备份超过 4MB');const result=await store.command('restore',{backup:JSON.parse(await file.text())});tell(result.settingsOnly?'旧备份已恢复显示偏好。完整成长恢复需要原宿主签名。':'已恢复并合并成长记录')}
     catch(error){tell('恢复失败：'+error.message)}
   }
   async function openTask(id){if(!live.tasks.some(task=>task.id===id)){tell('该任务已不在当前列表中');return}try{await hostContext.uiWorkspace.openSession(id)}catch(error){tell('打开任务失败：'+String(error.message||error))}}
@@ -1889,7 +2343,7 @@ function createClient(React, CSS) {
     return h('aside', { className: 'ep-float', style: { left: pos.x, top: pos.y }, 'data-dock': p.dock, 'data-hidden': Boolean(p.dock && !hover && !drag), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
       h('button', {className:'ep-label ep-task-bubble',disabled:!selectTask(live.tasks),onClick:()=>openTask(selectTask(live.tasks).id)},selectTask(live.tasks)?.title || MOODS[mood][0]),
       h(Celebration),
-      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:p.companion,level:totals(p).level,onPet:()=>interactPet('pet') })),
+      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
       h('div', { className: 'ep-menu' }, h('button', { onClick: () => interactPet('feed') }, '喂食'), h('button', { onClick: () => interactPet('play') }, '玩耍'), h('button', { onClick: () => store.update(p => ({ ...p, visible: false })) }, '收起')))
   }
   const emptyList = { ids: [], phase: 'pending' }, emptyStatus = new Map()
@@ -1906,7 +2360,7 @@ function createClient(React, CSS) {
         acceptSummary(next)
       }
       update(); const timer = setInterval(update, 1000)
-      return () => {clearInterval(timer);completionTracker.reset()}
+      return () => {clearInterval(timer);completionTracker.reset();director.reset()}
     }, [])
     React.useEffect(() => { const next=summarize(list, statuses, available, Date.now());void store.sync(next.snapshots).catch(()=>{});acceptSummary(next) }, [list, statuses, available])
     React.useEffect(()=>{
@@ -1930,10 +2384,11 @@ function createClient(React, CSS) {
         pending = true; controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 1500)
         try {
           const p = store.get(), t = totals(p)
-          const response = await fetch('http://127.0.0.1:19437/sync', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + requestKey }, body: JSON.stringify({ skin: p.skin, mood: shownMood(), level: t.level, points: t.points, running: live.running, waiting: live.waiting, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,t.level),celebration:p.prefs.celebrations!==false&&celebration?.until>Date.now()?celebration:null, task:selectTask(live.tasks), ack }) })
+          const response = await fetch('http://127.0.0.1:19437/sync', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + requestKey }, body: JSON.stringify({ skin: p.skin, mood: shownMood(), level: t.level, points: t.points, running: live.running, waiting: live.waiting, prefs:p.prefs,companion:companionView(p,t.level),cue:idleCue,celebration:p.prefs.celebrations!==false&&celebration?.until>Date.now()?celebration:null, task:selectTask(live.tasks), ack }) })
           if (!response.ok) throw Error('pair')
           const body = await response.json()
           if (stopped || requestKey!==nativeKey) return
+          if(body.version!==version){nativeConnected=false;nativeKey='';keyboardState='unavailable';inputChannel.reset();nativeState='桌宠与插件版本不一致，请使用同版本完整包';return}
           nativeConnected=true;nativeState = '已连接 / Connected';if(notice==='自动连接中…'||notice==='正在启动…')notice=''
           for (const item of body.actions || []) if (!ack.includes(item.id)) { if(item.action==='open-task')await openTask(item.sessionId);else if(ACTIONS[item.action])await action(item.action,'desktop:'+item.id);ack.push(item.id) }
           ack = ack.slice(-100)
@@ -1951,7 +2406,7 @@ function createClient(React, CSS) {
     const nameEditing=React.useRef(false)
     const [nameDraft,setNameDraft]=React.useState(p.names?.[p.skin]||'')
     React.useEffect(()=>{if(!nameEditing.current)setNameDraft(p.names?.[p.skin]||'')},[p.skin,p.names])
-    const [tab, setTab] = React.useState('skins'), [pair, setPair] = React.useState(''), [preview,setPreview]=React.useState(null),[search,setSearch]=React.useState(''),[onlyFavorite,setOnlyFavorite]=React.useState(false)
+    const [tab, setTab] = React.useState('life'), [pair, setPair] = React.useState(''), [preview,setPreview]=React.useState(null),[search,setSearch]=React.useState(''),[onlyFavorite,setOnlyFavorite]=React.useState(false)
     const [decorPreview,setDecorPreview]=React.useState(null)
     const care=companionView(p,t.level),stage=stageFor(t.level)
     const dressed={...care,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
@@ -1960,8 +2415,8 @@ function createClient(React, CSS) {
     const button = (text, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, text)
     const label = m => MOODS[m]?.[0] || m
     return h('div', { className: 'ep-root' }, h('h1', null, '情绪宠物 · Pet companions'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
-      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
-        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, (p.names?.[skin.id] || skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
+      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
+        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name)||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
         h('div', { className: 'ep-bar', role: 'progressbar', 'aria-label': '成长经验 / XP', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(t.progress*100) }, h('i', { style: { width: `${t.progress*100}%` } })),
         h('div', { className: 'ep-row' }, h('span', null, t.xp + ' / ' + (t.next ?? 'MAX') + ' XP'), h('span', null, '✦ ' + t.points + ' 积分 / Points')),
         h('div',{className:'ep-row ep-bond'},h('span',{className:'ep-chip'},stage.name+' · '+PERSONALITIES.find(s=>s.id===care.personality).name),h('span',null,'♡ '+care.affection+' / 1000 · '+care.bond)),
@@ -1970,8 +2425,9 @@ function createClient(React, CSS) {
         p.focusUntil > 0 && h('p', { className: 'ep-muted' }, '专注倒计时 ' + Math.ceil((p.focusUntil-Date.now())/60000) + ' 分钟'))),
       h('div', { className: 'ep-notice', role: 'status' }, !store.persisted() ? ('宿主成长存储尚未连接：'+store.error()) : notice || '成长规则：每 1000 Token +2 XP · 手工输入 +12 · 对话轮次 +8 · 工具调用 +2'),
       h('div', { className: 'ep-stats' }, ...[['Token',p.metrics.tokens],['手工输入 / Inputs',p.metrics.inputs],['对话轮次 / Turns',p.metrics.turns],['宠物互动 / Interactions',p.interactions]].map(([name,value]) => h('div', { key: name }, h('strong', null, (value || 0).toLocaleString()), name))),
-      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
+      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
       h('section', { className: 'ep-card', id: 'ep-content', role: 'tabpanel', 'aria-labelledby': 'ep-tab-'+tab },
+        tab==='life'&&h(LifePanel,{profile:p,tasks:status.tasks,command:async(action,payload)=>{const result=await store.command(action,payload);if(result.mood){reaction={mood:result.mood,until:Date.now()+3200};live={...live};publish()}return result}}),
         tab==='care'&&h('div',null,h('h2',null,'一起长大'),h('p',null,'等级让身体和动作成长；好感度来自日常互动，换毛色不会丢失陪伴关系。'),
           h('div',{className:'ep-stages'},...STAGES.map(s=>h('article',{key:s.id,className:'ep-stage','data-selected':s.id===stage.id},h('strong',null,s.name),h('p',null,'Lv.'+s.level),h('p',{className:'ep-muted'},s.id==='kitten'?'圆脑袋、小体型，解锁张望、舔爪和伸懒腰。':s.id==='junior'?'渐渐长大，新增整理毛发、趴窝和小扑玩。':'体型成熟，新增蜷身休息，保留所有成长动作。'),h('span',{className:'ep-chip'},s.id===stage.id?'当前阶段':t.level>=s.level?'已走过':'等待成长')))),
           h('h2',null,'♡ '+care.bond+' · '+care.affection+' / 1000'),
@@ -1995,7 +2451,7 @@ function createClient(React, CSS) {
             button('3D 预览',()=>{setPreview(s.id);document.querySelector('.ep-root')?.scrollTo({top:0,behavior:'smooth'})}),
             button(p.skin===s.id?'使用中':p.owned.includes(s.id)?'换猫':`兑换 · ${s.price}✦`,async()=>{try{const result=await store.command('buy',{id:s.id});if(!result.error)setPreview(null);tell(result.error?'等级或积分不足':'换猫成功')}catch(error){tell('兑换未保存：'+error.message)}},{disabled:p.skin===s.id||t.level<s.level||(!p.owned.includes(s.id)&&t.points<s.price)}))))),
         tab === 'settings' && h('div',null,h('h2',null,'外观与互动'),
-          h('div',{className:'ep-row'},button('导出成长备份',()=>{void saveBackup()}),h('label',null,'恢复备份（合并进度）',h('input',{type:'file',accept:'.json,application/json',onChange:e=>{const file=e.target.files?.[0];e.target.value='';void restoreBackup(file)}}))),
+          h('div',{className:'ep-row'},button('导出成长备份',()=>{void saveBackup()}),h('label',null,'恢复备份（完整进度需原宿主验证）',h('input',{type:'file',accept:'.json,application/json',onChange:e=>{const file=e.target.files?.[0];e.target.value='';void restoreBackup(file)}}))),
           h('p',{className:'ep-muted'},'3D 渲染与自然闲置动作移植自 7paws；此处设置同时应用于 DSH 浮宠和配对的桌面伴侣。'),
           h('label',null,'当前猫咪昵称 ',h('input',{value:nameDraft,maxLength:24,placeholder:'给猫咪起个名字',onFocus:()=>{nameEditing.current=true},onChange:e=>setNameDraft(e.target.value),onBlur:()=>{nameEditing.current=false;const name=nameDraft,id=p.skin;void store.update(p=>({...p,names:{...p.names,[id]:name}}))},onKeyDown:e=>{if(e.key==='Enter')e.currentTarget.blur()}})),
           h('p',null,h('label',null,h('input',{type:'checkbox',checked:p.visible,onChange:e=>{const visible=e.target.checked;void store.update(p=>({...p,visible}))}}),' 在 DSH 窗口内显示浮宠')),
@@ -2026,5 +2482,5 @@ function createClient(React, CSS) {
   } }
 }
 
-return createClient(require('react'), ".ep-root{box-sizing:border-box;height:100%;overflow:auto;padding:28px;max-width:1060px;margin:auto;color:var(--dsw-alias-label-primary,#263c45);font:14px/1.6 system-ui}.ep-root *,.ep-float *{box-sizing:border-box}.ep-root h1{font-size:26px;margin:0}.ep-root h2{font-size:16px;margin:0 0 12px}.ep-muted{opacity:.66;font-size:12px}.ep-card{border:1px solid var(--dsw-alias-border-l1,#dce6e4);background:var(--dsw-alias-bg-layer-1,#f6faf9);border-radius:18px;padding:18px;margin:16px 0}.ep-hero{display:grid;grid-template-columns:240px 1fr;align-items:center;gap:24px}.ep-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.ep-root button,.ep-float button{font:inherit;border:1px solid var(--dsw-alias-border-l1,#cddfd8);background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border-radius:10px;padding:7px 12px;cursor:pointer}.ep-root button:hover,.ep-float button:hover{border-color:#69ac9c}.ep-root button:focus-visible,.ep-float button:focus-visible{outline:3px solid #67b9a5;outline-offset:3px}.ep-root button:disabled{opacity:.45;cursor:default}.ep-chip{display:inline-block;border-radius:20px;background:#7bc7af22;padding:3px 10px;font-size:12px}.ep-bar{height:9px;border-radius:10px;background:#7bc7af22;overflow:hidden;margin:12px 0}.ep-bar>i{display:block;height:100%;background:linear-gradient(90deg,#6ebfa8,#aacba0);transition:width .4s}.ep-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:15px 0}.ep-stats>div{padding:10px;background:#8eb4a810;border-radius:10px}.ep-stats strong{display:block;font-size:19px}.ep-skins{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px}.ep-skin{border:1px solid var(--dsw-alias-border-l1,#dce6e4);border-radius:16px;padding:10px;text-align:center;position:relative}.ep-skin[data-selected=true]{border-color:#6ebfa8;box-shadow:0 0 0 1px #6ebfa8}.ep-skin[data-locked=true] .ep-art{filter:saturate(.35);opacity:.65}.ep-skin p{margin:2px}.ep-skin button{width:100%;font-size:12px}.ep-tabs{display:flex;gap:8px;margin-top:18px}.ep-tabs button[aria-selected=true]{background:#74c5aa28;border-color:#6ebfa8}.ep-notice{padding:8px 12px;background:#7bc7af22;border-radius:10px;min-height:37px}.ep-task{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #8eb4a822}.ep-task span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-root input{font:inherit;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border:1px solid #8eb4a866;border-radius:8px;padding:8px;max-width:100%}.ep-float{position:fixed;z-index:2000;width:164px;touch-action:none;user-select:none;color:var(--dsw-alias-label-primary,#263c45);font:12px/1.4 system-ui;transition:transform .35s}.ep-float .ep-handle{cursor:grab;display:block;border:0;background:transparent;padding:0}.ep-float .ep-handle:active{cursor:grabbing}.ep-float .ep-label{background:var(--dsw-alias-bg-layer-1,#f6faf9);border:1px solid #8eb4a844;border-radius:12px;padding:5px 9px;text-align:center;pointer-events:none}.ep-float .ep-menu{display:flex;gap:3px;justify-content:center}.ep-float .ep-menu button{padding:4px 6px;font-size:11px}.ep-float[data-hidden=true] .ep-label,.ep-float[data-hidden=true] .ep-menu{visibility:hidden}.ep-float[data-dock=left][data-hidden=true]{transform:translateX(-105px) rotate(12deg)}.ep-float[data-dock=right][data-hidden=true]{transform:translateX(105px) rotate(-12deg)}.ep-float[data-dock=top][data-hidden=true]{transform:translateY(-105px)}.ep-float[data-dock=bottom][data-hidden=true]{transform:translateY(125px)}.ep-float[data-hidden=true] .ep-art{animation:ep-peek 8s ease-in-out infinite}.ep-art{overflow:visible;display:block;margin:auto}.ep-art g,.ep-art path,.ep-art ellipse{transform-box:fill-box;transform-origin:center}.ep-body{animation:ep-breathe 3s ease-in-out infinite;transform-origin:50% 90%!important}.ep-tail{animation:ep-wag 2.4s ease-in-out infinite;transform-origin:10% 90%!important}.ep-ears{animation:ep-tilt 5s ease-in-out infinite;transform-origin:50% 100%!important}.ep-eye{animation:ep-blink 5.5s infinite}.ep-wings{animation:ep-wing 2s ease-in-out infinite}.ep-tentacle{animation:ep-tentacle 1.8s ease-in-out infinite;transform-origin:50% 0%!important}.ep-symbol,.ep-glow{animation:ep-symbol 1.7s ease-in-out infinite}.ep-mood-coding .ep-body{animation:ep-code .22s infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .18s infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .18s -.18s infinite alternate-reverse}.ep-mood-thinking .ep-body,.ep-mood-waiting .ep-body{animation:ep-tilt 2s ease-in-out infinite}.ep-mood-thinking .ep-paw-right{transform:translate(-15px,-22px) rotate(-35deg)}.ep-mood-error .ep-body{animation:ep-shake .6s ease-in-out infinite}.ep-mood-error .ep-ears{transform:rotate(-12deg)}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation:ep-hop 1s ease-in-out infinite}.ep-mood-sleeping .ep-body{animation:ep-breathe 5s ease-in-out infinite;transform:scaleY(.88)}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation:ep-eat .6s infinite alternate}.ep-mood-playing .ep-body{animation:ep-play 1.4s infinite}.ep-mood-dancing .ep-body{animation:ep-dance .8s infinite}.ep-rig-slime .ep-body{animation:ep-squish 2s ease-in-out infinite}.ep-rig-slime.ep-mood-coding .ep-body{animation:ep-squish .35s infinite}.ep-rig-jelly .ep-body{animation:ep-float 3s ease-in-out infinite}.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-shake .6s infinite}\n@keyframes ep-breathe{50%{transform:scale(1.015,1.035)}}@keyframes ep-wag{50%{transform:rotate(12deg)}}@keyframes ep-tilt{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}@keyframes ep-blink{0%,42%,46%,100%{transform:scaleY(1)}44%{transform:scaleY(.1)}}@keyframes ep-wing{50%{transform:scaleX(.8) rotate(4deg)}}@keyframes ep-tentacle{50%{transform:skewX(12deg) scaleY(.88)}}@keyframes ep-symbol{50%{transform:translateY(-7px);opacity:.5}}@keyframes ep-code{50%{transform:translateY(-2px) rotate(1deg)}}@keyframes ep-tap{to{transform:translateY(13px) rotate(12deg)}}@keyframes ep-shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(2px)}}@keyframes ep-hop{40%{transform:translateY(-12px) scale(1.02,.98)}70%{transform:scale(1.06,.94)}}@keyframes ep-eat{to{transform:translateY(-20px)}}@keyframes ep-play{25%{transform:translateX(-12px) rotate(-9deg)}75%{transform:translateX(12px) rotate(9deg)}}@keyframes ep-dance{25%{transform:rotate(-10deg) translateY(-5px)}75%{transform:rotate(10deg) translateY(-5px)}}@keyframes ep-squish{50%{transform:scale(1.08,.87)}}@keyframes ep-float{50%{transform:translateY(-10px)}}@keyframes ep-peek{0%,70%,100%{transform:translateY(0)}78%,86%{transform:translateY(-12px) rotate(-8deg)}}\n@media(max-width:600px){.ep-root{padding:18px}.ep-hero{grid-template-columns:1fr;gap:0}.ep-stats{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float{animation:none!important;transition:none!important}}\n/* Soft sculpted finish and continuous eased motion. */\n.ep-art{filter:drop-shadow(0 7px 9px #365f5210)}.ep-body{animation-duration:4.8s;animation-timing-function:cubic-bezier(.37,0,.63,1)}.ep-tail{animation-duration:3.2s}.ep-ears{animation-duration:6.5s}.ep-eye{animation-duration:6.8s}.ep-wings{animation-duration:3s}.ep-mood-coding .ep-body{animation:ep-code 1.1s cubic-bezier(.37,0,.63,1) infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .56s ease-in-out infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .56s -.56s ease-in-out infinite alternate-reverse}.ep-mood-error .ep-body,.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-concern 3s ease-in-out infinite}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation-duration:1.8s}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation-duration:1.2s}.ep-mood-playing .ep-body{animation-duration:2.8s}.ep-mood-dancing .ep-body{animation-duration:1.9s}.ep-rig-slime.ep-mood-coding .ep-body{animation-duration:1.5s}.ep-skin{background:radial-gradient(ellipse at 50% 28%,#c8e8df26,transparent 72%);transition:border-color .3s,box-shadow .3s}.ep-hero{background:radial-gradient(ellipse at 15% 35%,#a4dfcc20,transparent 52%),var(--dsw-alias-bg-layer-1,#f6faf9)}.ep-root button{transition:background .2s,border-color .2s,transform .2s}.ep-root button:active:not(:disabled){transform:scale(.97)}\n@keyframes ep-concern{0%,100%{transform:rotate(-3deg) translateY(2px)}50%{transform:rotate(2deg) translateY(4px)}}\n@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float,.ep-root button{animation:none!important;transition:none!important}}\n/* Seated cats: natural proportions, quiet torso, articulated forelegs. */\n.ep-cat{filter:none}.ep-cat .ep-body{animation:ep-cat-breathe 5s ease-in-out infinite!important;transform-origin:50% 90%!important}.ep-cat .ep-head{transform-origin:50% 85%;animation:ep-cat-look 8s ease-in-out infinite}.ep-cat .ep-tail{transform-origin:5% 80%!important;animation:ep-cat-tail 4.5s ease-in-out infinite}.ep-cat .ep-ears{animation:ep-cat-ears 9s ease-in-out infinite;transform-origin:50% 100%}.ep-cat .ep-paw-left,.ep-cat .ep-paw-right{transform-origin:50% 4%;animation:none;transform:none}.ep-cat.ep-mood-coding .ep-paw-left{animation:ep-cat-type .62s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-coding .ep-paw-right{animation:ep-cat-type .62s -.31s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-thinking .ep-head{animation:ep-cat-think 4s ease-in-out infinite}.ep-cat.ep-mood-thinking .ep-paw-right{transform:translate(-12px,-24px) rotate(-9deg)}.ep-cat.ep-mood-waiting .ep-head{animation:ep-cat-think 3.8s ease-in-out infinite}.ep-cat.ep-mood-error .ep-head{animation:ep-cat-concern 4s ease-in-out infinite}.ep-cat.ep-mood-happy .ep-head,.ep-cat.ep-mood-loved .ep-head{animation:ep-cat-nuzzle 2.4s ease-in-out infinite}.ep-cat.ep-mood-sleeping .ep-head{transform:translateY(7px) rotate(3deg);animation:none}.ep-cat.ep-mood-eating .ep-paw-left,.ep-cat.ep-mood-eating .ep-paw-right{animation:ep-cat-eat 1.5s ease-in-out infinite}.ep-cat.ep-mood-playing .ep-paw-right{animation:ep-cat-reach 1.8s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-head{animation:ep-cat-dance 2s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-paw-left{animation:ep-cat-type 1s infinite}.ep-cat.ep-mood-dancing .ep-paw-right{animation:ep-cat-type 1s -.5s infinite}.ep-cat .ep-key-lit{animation:ep-cat-key .62s infinite alternate}.ep-cat .ep-ball{animation:ep-cat-ball 1.8s ease-in-out infinite}.ep-cat .ep-symbol{font-family:system-ui;animation-duration:3.4s}\n@keyframes ep-cat-breathe{50%{transform:scale(1.004,1.009)}}@keyframes ep-cat-look{0%,35%,100%{transform:rotate(0)}48%,60%{transform:rotate(-2deg)}}@keyframes ep-cat-tail{50%{transform:rotate(-8deg)}}@keyframes ep-cat-ears{0%,80%,100%{transform:rotate(0)}86%{transform:rotate(2deg)}92%{transform:rotate(-1deg)}}@keyframes ep-cat-type{0%,100%{transform:translateY(0) rotate(0)}40%{transform:translate(1px,-10px) rotate(-4deg)}66%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-think{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(-2deg) translateY(-2px)}}@keyframes ep-cat-concern{0%,100%{transform:translateY(4px) rotate(-3deg)}50%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-nuzzle{50%{transform:rotate(6deg) translateY(-2px)}}@keyframes ep-cat-eat{50%{transform:translateY(-12px) rotate(5deg)}}@keyframes ep-cat-reach{50%{transform:rotate(-24deg) translate(12px,3px)}}@keyframes ep-cat-dance{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}@keyframes ep-cat-key{to{fill:#d9be87}}@keyframes ep-cat-ball{50%{transform:translateX(12px)}}\n@media(prefers-reduced-motion:reduce){.ep-cat *{animation:none!important;transition:none!important}}\n.ep-three{position:relative;margin:auto;isolation:isolate;overflow:hidden;touch-action:none}.ep-three canvas{display:block;width:100%;height:100%;outline:none}.ep-three .zzz{position:absolute;left:63%;top:9%;pointer-events:none;color:#829489;display:none;font:18px system-ui}.ep-three .zzz span{display:inline-block;animation:ep-float 3s ease-in-out infinite}.ep-coat-swatch{width:64px;height:64px;border-radius:50%;margin:14px auto;box-shadow:inset 0 1px 3px #ffffff88,0 5px 14px #253a3310}.ep-skin .ep-row{justify-content:center}.ep-skin button{margin:3px 0}.ep-root select{font:inherit;border:1px solid #b1c9c0;border-radius:8px;padding:7px;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit}.ep-root input[type=checkbox]{width:16px;height:16px;accent-color:#649b86}.ep-root input[type=range]{display:block;width:260px;accent-color:#649b86}.ep-root{max-width:1100px}.ep-skins{margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}.ep-card{box-shadow:0 8px 28px #203f3004}.ep-handle{cursor:grab;outline:none}.ep-handle:focus-visible{outline:2px solid #75b49e;border-radius:16px}\n.ep-float .ep-task-bubble{pointer-events:auto;cursor:pointer;max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}\n.ep-portrait{position:relative;text-align:center}.ep-bond{margin-top:12px;font-size:12px;flex-wrap:wrap}.ep-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:16px 0}.ep-stage{border:1px solid #c7d6ce;border-radius:18px;padding:18px;background:var(--dsw-alias-bg-layer-2,#fff)}.ep-stage[data-selected=true]{border-color:#7caa91;box-shadow:inset 0 0 0 1px #7caa9140}.ep-decor-swatch{display:grid;place-items:center;width:82px;height:62px;margin:10px auto 18px;border-radius:24px;background:var(--decor-color);box-shadow:inset 0 2px 4px #ffffff70,0 7px 15px #304a3710;color:#ffffffd0;font:44px Georgia}.ep-decor-swatch[data-slot=head]{border-radius:50% 50% 28% 28%;height:48px;margin-top:24px}.ep-decor-swatch[data-slot=neck]{width:65px;border-radius:50%;font-size:52px}.ep-celebration{position:absolute;z-index:5;left:0;right:0;top:8px;max-width:260px;margin:auto;padding:10px 14px;border-radius:16px;border:1px solid #d8ceb2;background:#fff9e9f2;color:#726045;box-shadow:0 5px 22px #74613a12;pointer-events:none;animation:ep-celebrate-in .5s ease-out}.ep-celebration strong,.ep-celebration span,.ep-celebration small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-celebration small{font-size:10px;margin-top:3px}.ep-float .ep-celebration{top:-60px;font-size:11px}.ep-tabs{flex-wrap:wrap}.ep-skin strong{display:block}@keyframes ep-celebrate-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}@media(prefers-reduced-motion:reduce){.ep-celebration,.ep-three .zzz span{animation:none!important}}\n")
+return createClient(require('react'), ".ep-root{box-sizing:border-box;height:100%;overflow:auto;padding:28px;max-width:1060px;margin:auto;color:var(--dsw-alias-label-primary,#263c45);font:14px/1.6 system-ui}.ep-root *,.ep-float *{box-sizing:border-box}.ep-root h1{font-size:26px;margin:0}.ep-root h2{font-size:16px;margin:0 0 12px}.ep-muted{opacity:.66;font-size:12px}.ep-card{border:1px solid var(--dsw-alias-border-l1,#dce6e4);background:var(--dsw-alias-bg-layer-1,#f6faf9);border-radius:18px;padding:18px;margin:16px 0}.ep-hero{display:grid;grid-template-columns:240px 1fr;align-items:center;gap:24px}.ep-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.ep-root button,.ep-float button{font:inherit;border:1px solid var(--dsw-alias-border-l1,#cddfd8);background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border-radius:10px;padding:7px 12px;cursor:pointer}.ep-root button:hover,.ep-float button:hover{border-color:#69ac9c}.ep-root button:focus-visible,.ep-float button:focus-visible{outline:3px solid #67b9a5;outline-offset:3px}.ep-root button:disabled{opacity:.45;cursor:default}.ep-chip{display:inline-block;border-radius:20px;background:#7bc7af22;padding:3px 10px;font-size:12px}.ep-bar{height:9px;border-radius:10px;background:#7bc7af22;overflow:hidden;margin:12px 0}.ep-bar>i{display:block;height:100%;background:linear-gradient(90deg,#6ebfa8,#aacba0);transition:width .4s}.ep-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:15px 0}.ep-stats>div{padding:10px;background:#8eb4a810;border-radius:10px}.ep-stats strong{display:block;font-size:19px}.ep-skins{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px}.ep-skin{border:1px solid var(--dsw-alias-border-l1,#dce6e4);border-radius:16px;padding:10px;text-align:center;position:relative}.ep-skin[data-selected=true]{border-color:#6ebfa8;box-shadow:0 0 0 1px #6ebfa8}.ep-skin[data-locked=true] .ep-art{filter:saturate(.35);opacity:.65}.ep-skin p{margin:2px}.ep-skin button{width:100%;font-size:12px}.ep-tabs{display:flex;gap:8px;margin-top:18px}.ep-tabs button[aria-selected=true]{background:#74c5aa28;border-color:#6ebfa8}.ep-notice{padding:8px 12px;background:#7bc7af22;border-radius:10px;min-height:37px}.ep-task{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #8eb4a822}.ep-task span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-root input{font:inherit;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border:1px solid #8eb4a866;border-radius:8px;padding:8px;max-width:100%}.ep-float{position:fixed;z-index:2000;width:164px;touch-action:none;user-select:none;color:var(--dsw-alias-label-primary,#263c45);font:12px/1.4 system-ui;transition:transform .35s}.ep-float .ep-handle{cursor:grab;display:block;border:0;background:transparent;padding:0}.ep-float .ep-handle:active{cursor:grabbing}.ep-float .ep-label{background:var(--dsw-alias-bg-layer-1,#f6faf9);border:1px solid #8eb4a844;border-radius:12px;padding:5px 9px;text-align:center;pointer-events:none}.ep-float .ep-menu{display:flex;gap:3px;justify-content:center}.ep-float .ep-menu button{padding:4px 6px;font-size:11px}.ep-float[data-hidden=true] .ep-label,.ep-float[data-hidden=true] .ep-menu{visibility:hidden}.ep-float[data-dock=left][data-hidden=true]{transform:translateX(-105px) rotate(12deg)}.ep-float[data-dock=right][data-hidden=true]{transform:translateX(105px) rotate(-12deg)}.ep-float[data-dock=top][data-hidden=true]{transform:translateY(-105px)}.ep-float[data-dock=bottom][data-hidden=true]{transform:translateY(125px)}.ep-float[data-hidden=true] .ep-art{animation:ep-peek 8s ease-in-out infinite}.ep-art{overflow:visible;display:block;margin:auto}.ep-art g,.ep-art path,.ep-art ellipse{transform-box:fill-box;transform-origin:center}.ep-body{animation:ep-breathe 3s ease-in-out infinite;transform-origin:50% 90%!important}.ep-tail{animation:ep-wag 2.4s ease-in-out infinite;transform-origin:10% 90%!important}.ep-ears{animation:ep-tilt 5s ease-in-out infinite;transform-origin:50% 100%!important}.ep-eye{animation:ep-blink 5.5s infinite}.ep-wings{animation:ep-wing 2s ease-in-out infinite}.ep-tentacle{animation:ep-tentacle 1.8s ease-in-out infinite;transform-origin:50% 0%!important}.ep-symbol,.ep-glow{animation:ep-symbol 1.7s ease-in-out infinite}.ep-mood-coding .ep-body{animation:ep-code .22s infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .18s infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .18s -.18s infinite alternate-reverse}.ep-mood-thinking .ep-body,.ep-mood-waiting .ep-body{animation:ep-tilt 2s ease-in-out infinite}.ep-mood-thinking .ep-paw-right{transform:translate(-15px,-22px) rotate(-35deg)}.ep-mood-error .ep-body{animation:ep-shake .6s ease-in-out infinite}.ep-mood-error .ep-ears{transform:rotate(-12deg)}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation:ep-hop 1s ease-in-out infinite}.ep-mood-sleeping .ep-body{animation:ep-breathe 5s ease-in-out infinite;transform:scaleY(.88)}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation:ep-eat .6s infinite alternate}.ep-mood-playing .ep-body{animation:ep-play 1.4s infinite}.ep-mood-dancing .ep-body{animation:ep-dance .8s infinite}.ep-rig-slime .ep-body{animation:ep-squish 2s ease-in-out infinite}.ep-rig-slime.ep-mood-coding .ep-body{animation:ep-squish .35s infinite}.ep-rig-jelly .ep-body{animation:ep-float 3s ease-in-out infinite}.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-shake .6s infinite}\n@keyframes ep-breathe{50%{transform:scale(1.015,1.035)}}@keyframes ep-wag{50%{transform:rotate(12deg)}}@keyframes ep-tilt{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}@keyframes ep-blink{0%,42%,46%,100%{transform:scaleY(1)}44%{transform:scaleY(.1)}}@keyframes ep-wing{50%{transform:scaleX(.8) rotate(4deg)}}@keyframes ep-tentacle{50%{transform:skewX(12deg) scaleY(.88)}}@keyframes ep-symbol{50%{transform:translateY(-7px);opacity:.5}}@keyframes ep-code{50%{transform:translateY(-2px) rotate(1deg)}}@keyframes ep-tap{to{transform:translateY(13px) rotate(12deg)}}@keyframes ep-shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(2px)}}@keyframes ep-hop{40%{transform:translateY(-12px) scale(1.02,.98)}70%{transform:scale(1.06,.94)}}@keyframes ep-eat{to{transform:translateY(-20px)}}@keyframes ep-play{25%{transform:translateX(-12px) rotate(-9deg)}75%{transform:translateX(12px) rotate(9deg)}}@keyframes ep-dance{25%{transform:rotate(-10deg) translateY(-5px)}75%{transform:rotate(10deg) translateY(-5px)}}@keyframes ep-squish{50%{transform:scale(1.08,.87)}}@keyframes ep-float{50%{transform:translateY(-10px)}}@keyframes ep-peek{0%,70%,100%{transform:translateY(0)}78%,86%{transform:translateY(-12px) rotate(-8deg)}}\n@media(max-width:600px){.ep-root{padding:18px}.ep-hero{grid-template-columns:1fr;gap:0}.ep-stats{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float{animation:none!important;transition:none!important}}\n/* Soft sculpted finish and continuous eased motion. */\n.ep-art{filter:drop-shadow(0 7px 9px #365f5210)}.ep-body{animation-duration:4.8s;animation-timing-function:cubic-bezier(.37,0,.63,1)}.ep-tail{animation-duration:3.2s}.ep-ears{animation-duration:6.5s}.ep-eye{animation-duration:6.8s}.ep-wings{animation-duration:3s}.ep-mood-coding .ep-body{animation:ep-code 1.1s cubic-bezier(.37,0,.63,1) infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .56s ease-in-out infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .56s -.56s ease-in-out infinite alternate-reverse}.ep-mood-error .ep-body,.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-concern 3s ease-in-out infinite}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation-duration:1.8s}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation-duration:1.2s}.ep-mood-playing .ep-body{animation-duration:2.8s}.ep-mood-dancing .ep-body{animation-duration:1.9s}.ep-rig-slime.ep-mood-coding .ep-body{animation-duration:1.5s}.ep-skin{background:radial-gradient(ellipse at 50% 28%,#c8e8df26,transparent 72%);transition:border-color .3s,box-shadow .3s}.ep-hero{background:radial-gradient(ellipse at 15% 35%,#a4dfcc20,transparent 52%),var(--dsw-alias-bg-layer-1,#f6faf9)}.ep-root button{transition:background .2s,border-color .2s,transform .2s}.ep-root button:active:not(:disabled){transform:scale(.97)}\n@keyframes ep-concern{0%,100%{transform:rotate(-3deg) translateY(2px)}50%{transform:rotate(2deg) translateY(4px)}}\n@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float,.ep-root button{animation:none!important;transition:none!important}}\n/* Seated cats: natural proportions, quiet torso, articulated forelegs. */\n.ep-cat{filter:none}.ep-cat .ep-body{animation:ep-cat-breathe 5s ease-in-out infinite!important;transform-origin:50% 90%!important}.ep-cat .ep-head{transform-origin:50% 85%;animation:ep-cat-look 8s ease-in-out infinite}.ep-cat .ep-tail{transform-origin:5% 80%!important;animation:ep-cat-tail 4.5s ease-in-out infinite}.ep-cat .ep-ears{animation:ep-cat-ears 9s ease-in-out infinite;transform-origin:50% 100%}.ep-cat .ep-paw-left,.ep-cat .ep-paw-right{transform-origin:50% 4%;animation:none;transform:none}.ep-cat.ep-mood-coding .ep-paw-left{animation:ep-cat-type .62s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-coding .ep-paw-right{animation:ep-cat-type .62s -.31s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-thinking .ep-head{animation:ep-cat-think 4s ease-in-out infinite}.ep-cat.ep-mood-thinking .ep-paw-right{transform:translate(-12px,-24px) rotate(-9deg)}.ep-cat.ep-mood-waiting .ep-head{animation:ep-cat-think 3.8s ease-in-out infinite}.ep-cat.ep-mood-error .ep-head{animation:ep-cat-concern 4s ease-in-out infinite}.ep-cat.ep-mood-happy .ep-head,.ep-cat.ep-mood-loved .ep-head{animation:ep-cat-nuzzle 2.4s ease-in-out infinite}.ep-cat.ep-mood-sleeping .ep-head{transform:translateY(7px) rotate(3deg);animation:none}.ep-cat.ep-mood-eating .ep-paw-left,.ep-cat.ep-mood-eating .ep-paw-right{animation:ep-cat-eat 1.5s ease-in-out infinite}.ep-cat.ep-mood-playing .ep-paw-right{animation:ep-cat-reach 1.8s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-head{animation:ep-cat-dance 2s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-paw-left{animation:ep-cat-type 1s infinite}.ep-cat.ep-mood-dancing .ep-paw-right{animation:ep-cat-type 1s -.5s infinite}.ep-cat .ep-key-lit{animation:ep-cat-key .62s infinite alternate}.ep-cat .ep-ball{animation:ep-cat-ball 1.8s ease-in-out infinite}.ep-cat .ep-symbol{font-family:system-ui;animation-duration:3.4s}\n@keyframes ep-cat-breathe{50%{transform:scale(1.004,1.009)}}@keyframes ep-cat-look{0%,35%,100%{transform:rotate(0)}48%,60%{transform:rotate(-2deg)}}@keyframes ep-cat-tail{50%{transform:rotate(-8deg)}}@keyframes ep-cat-ears{0%,80%,100%{transform:rotate(0)}86%{transform:rotate(2deg)}92%{transform:rotate(-1deg)}}@keyframes ep-cat-type{0%,100%{transform:translateY(0) rotate(0)}40%{transform:translate(1px,-10px) rotate(-4deg)}66%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-think{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(-2deg) translateY(-2px)}}@keyframes ep-cat-concern{0%,100%{transform:translateY(4px) rotate(-3deg)}50%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-nuzzle{50%{transform:rotate(6deg) translateY(-2px)}}@keyframes ep-cat-eat{50%{transform:translateY(-12px) rotate(5deg)}}@keyframes ep-cat-reach{50%{transform:rotate(-24deg) translate(12px,3px)}}@keyframes ep-cat-dance{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}@keyframes ep-cat-key{to{fill:#d9be87}}@keyframes ep-cat-ball{50%{transform:translateX(12px)}}\n@media(prefers-reduced-motion:reduce){.ep-cat *{animation:none!important;transition:none!important}}\n.ep-three{position:relative;margin:auto;isolation:isolate;overflow:hidden;touch-action:none}.ep-three canvas{display:block;width:100%;height:100%;outline:none}.ep-three .zzz{position:absolute;left:63%;top:9%;pointer-events:none;color:#829489;display:none;font:18px system-ui}.ep-three .zzz span{display:inline-block;animation:ep-float 3s ease-in-out infinite}.ep-coat-swatch{width:64px;height:64px;border-radius:50%;margin:14px auto;box-shadow:inset 0 1px 3px #ffffff88,0 5px 14px #253a3310}.ep-skin .ep-row{justify-content:center}.ep-skin button{margin:3px 0}.ep-root select{font:inherit;border:1px solid #b1c9c0;border-radius:8px;padding:7px;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit}.ep-root input[type=checkbox]{width:16px;height:16px;accent-color:#649b86}.ep-root input[type=range]{display:block;width:260px;accent-color:#649b86}.ep-root{max-width:1100px}.ep-skins{margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}.ep-card{box-shadow:0 8px 28px #203f3004}.ep-handle{cursor:grab;outline:none}.ep-handle:focus-visible{outline:2px solid #75b49e;border-radius:16px}\n.ep-float .ep-task-bubble{pointer-events:auto;cursor:pointer;max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}\n.ep-portrait{position:relative;text-align:center}.ep-bond{margin-top:12px;font-size:12px;flex-wrap:wrap}.ep-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:16px 0}.ep-stage{border:1px solid #c7d6ce;border-radius:18px;padding:18px;background:var(--dsw-alias-bg-layer-2,#fff)}.ep-stage[data-selected=true]{border-color:#7caa91;box-shadow:inset 0 0 0 1px #7caa9140}.ep-decor-swatch{display:grid;place-items:center;width:82px;height:62px;margin:10px auto 18px;border-radius:24px;background:var(--decor-color);box-shadow:inset 0 2px 4px #ffffff70,0 7px 15px #304a3710;color:#ffffffd0;font:44px Georgia}.ep-decor-swatch[data-slot=head]{border-radius:50% 50% 28% 28%;height:48px;margin-top:24px}.ep-decor-swatch[data-slot=neck]{width:65px;border-radius:50%;font-size:52px}.ep-celebration{position:absolute;z-index:5;left:0;right:0;top:8px;max-width:260px;margin:auto;padding:10px 14px;border-radius:16px;border:1px solid #d8ceb2;background:#fff9e9f2;color:#726045;box-shadow:0 5px 22px #74613a12;pointer-events:none;animation:ep-celebrate-in .5s ease-out}.ep-celebration strong,.ep-celebration span,.ep-celebration small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-celebration small{font-size:10px;margin-top:3px}.ep-float .ep-celebration{top:-60px;font-size:11px}.ep-tabs{flex-wrap:wrap}.ep-skin strong{display:block}@keyframes ep-celebrate-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}@media(prefers-reduced-motion:reduce){.ep-celebration,.ep-three .zzz span{animation:none!important}}\n\n.ep-life-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}\n.ep-life-counts>div{padding:12px;border-radius:12px;background:#a8c9b425}\n.ep-life-counts strong,.ep-life-counts span{display:block}\n.ep-life-counts strong{font-size:22px}\n.ep-life-counts span,.ep-memory small{font-size:12px;opacity:.7}\n.ep-life button[aria-pressed=true]{border-color:#86b39f;background:#bed8ca33}\n.ep-memory{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #8a9c9238}\n.ep-memory small{display:block;margin-top:4px}\n.ep-life-swatch{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:white;font-size:25px}\n.ep-toy-board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:280px;margin:16px 0}\n.ep-toy-board button{height:64px;font-size:32px;color:#a36647}\n.ep-toy-board button[data-ball=true]{background:#f0d6b766;border-color:#c59b73}\n@media(max-width:560px){.ep-life-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.ep-memory{align-items:flex-start;flex-direction:column}}\n", "2.3.0")
 } })

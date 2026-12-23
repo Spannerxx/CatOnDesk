@@ -1,3 +1,4 @@
+import {GIFTS} from '../src/core/life.js'
 import { mount3DPet } from '../src/ui/three-pet.js'
 import { createArt } from '../src/ui/art.js'
 import { SKINS } from '../src/core/catalog.js'
@@ -17,21 +18,30 @@ function svgElement(tag, props, ...children) {
 }
 const Art = createArt(svgElement), api = window.petDesktop
 let control=null, rendererFailed=false
-function updateCat(skin,mood,prefs,companion,level) {
+function updateCat(skin,mood,prefs,companion,level,cue) {
  const host=document.getElementById('pet');host.classList.add('ep-three');
- if(!rendererFailed) {try {if(!control)control=mount3DPet(host,{skin:skin.id,mood,prefs,companion,level},()=>{rendererFailed=true;control?.dispose();control=null;previousAppearance=''});else control.update({skin:skin.id,mood,prefs,companion,level});return}catch{rendererFailed=true}}
+ if(!rendererFailed) {try {if(!control)control=mount3DPet(host,{skin:skin.id,mood,prefs,companion,level,cue},()=>{rendererFailed=true;control?.dispose();control=null;previousAppearance=''});else control.update({skin:skin.id,mood,prefs,companion,level,cue});return}catch{rendererFailed=true}}
  const appearance=skin.id+':'+mood;if(appearance!==previousAppearance){host.replaceChildren(Art({skin,mood,size:202}));previousAppearance=appearance}
 }
 let previousAppearance = ''
-let celebrationTimer=null,celebrationId=null
+let celebrationTimer=null,celebrationId=null,invitationTimer=null
 function draw(value) {
   const skin = SKINS.find(s => s.id === value?.skin) || SKINS[0], mood = Object.hasOwn(MOODS,value?.mood) ? value.mood : 'offline'
-  updateCat(skin,mood,value?.prefs,value?.companion,value?.level)
+  updateCat(skin,mood,value?.prefs,value?.companion,value?.level,value?.cue)
   document.getElementById('status').textContent = MOODS[mood][0] + ' · '+stageFor(value?.level||1).name+' · Lv.' + (value?.level || 1)
   const celebration=value?.prefs?.celebrations!==false&&value?.celebration?.until>Date.now()?value.celebration:null
   const banner=document.getElementById('celebration')
   if(!celebration){clearTimeout(celebrationTimer);banner.hidden=true;celebrationId=null}
   else if(celebration.id!==celebrationId){clearTimeout(celebrationTimer);celebrationId=celebration.id;banner.textContent='✦ 完成啦！ '+celebration.title+' · +'+celebration.xp+' XP / +'+celebration.points+'✦';banner.hidden=false;celebrationTimer=setTimeout(()=>{banner.hidden=true},celebration.until-Date.now())}
+  const invitation=document.getElementById('invitation')
+  const gift=value?.companion?.giftNotice,cue=value?.cue
+  const quiet=['idle','happy','sleeping'].includes(mood)
+  const giftName=GIFTS.find(item=>item.id===gift?.type)?.name
+  const expiry=quiet&&giftName&&gift.at+12000>Date.now()?gift.at+12000:quiet&&cue?.until>Date.now()?cue.until:0
+  invitation.textContent=expiry?(expiry===gift?.at+12000?'收到'+giftName:cue.caption):''
+  invitation.hidden=!expiry
+  clearTimeout(invitationTimer)
+  if(expiry)invitationTimer=setTimeout(()=>{invitation.hidden=true},expiry-Date.now())
   const bubble=document.getElementById('task-bubble');bubble.hidden=!value?.task;bubble.textContent=value?.task?MOODS[value.task.mood][0]+' · '+value.task.title:''
   document.body.dataset.paired = value?.at ? 'true' : 'false'
 }
@@ -57,7 +67,7 @@ pet.addEventListener('pointerdown',e=>{if(e.button!==0)return;const head=Boolean
 pet.addEventListener('pointermove',()=>{if(pointer&&!pointer.head)api.drag('move')})
 function release(){if(!pointer)return;if(pointer.head){control?.releasePet();api.action('pet')}else api.drag('end');pointer=null}
 pet.addEventListener('pointerup',release);pet.addEventListener('pointercancel',()=>{control?.releasePet();api.drag('end');pointer=null})
-window.addEventListener('beforeunload',()=>{clearTimeout(celebrationTimer);control?.dispose()})
+window.addEventListener('beforeunload',()=>{clearTimeout(celebrationTimer);clearTimeout(invitationTimer);control?.dispose()})
 
 window.addEventListener('blur',()=>{control?.releasePet();api.drag('end');pointer=null})
 

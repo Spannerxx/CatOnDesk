@@ -53,3 +53,22 @@ test('native task bubble round-trip queues the exact task identity and supports 
   assert.equal(action.action,'open-task');assert.equal(action.sessionId,'session-1')
  }finally{await bridge.close()}
 })
+
+test('native companion receives normalized furnishing, coat, habit and cue views',async()=>{
+ let snapshot
+ const bridge=createBridge(value=>{snapshot=value},0)
+ const port=await bridge.listen()
+ try{
+  const headers={Authorization:'Bearer '+bridge.token,'Content-Type':'application/json'}
+  const future=Date.now()+3000
+  const input={skin:'mint',mood:'idle',level:10,companion:{habits:{pet:6},homeItems:[{slot:'left',type:'leaf'},{slot:'left',type:'star'}],appearance:{baseSkin:'mint',colors:{fur:'#ABCDEF'}}},cue:{id:'cue',action:'stretch',caption:'伸懒腰',until:future}}
+  const sync=body=>fetch('http://127.0.0.1:'+port+'/sync',{method:'POST',headers,body:JSON.stringify(body)})
+  assert.equal((await sync(input)).status,200)
+  assert.equal(snapshot.companion.habits.pet,6)
+  assert.deepEqual(snapshot.companion.homeItems,[{slot:'left',type:'leaf'}])
+  assert.equal(snapshot.companion.appearance.colors.fur,'#abcdef')
+  assert.equal(snapshot.cue.action,'stretch')
+  await sync({...input,mood:'thinking'})
+  assert.equal(snapshot.cue,null)
+ }finally{await bridge.close()}
+})

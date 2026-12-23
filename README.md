@@ -1,20 +1,24 @@
-# Emotion Pet 2.2.3 · 情绪宠物
+# Emotion Pet 2.3.0 · 情绪宠物
 
 DSH 成长型 3D 桌宠，基于 MIT 许可的 7paws 渲染器重构，支持十款毛色、任务联动、跨屏拖动、等级积分、皮肤兑换和宿主统一存档。
 
 ## 使用
 
 1. 在 DSH 插件页加载本目录；升级后重载宿主插件和客户端。
-2. 点击侧边栏猫脸进入管理面板。“桌面伴侣”页提供“一键启动并连接桌宠”。完整 Mac 发行包已附带同级的 `EmotionPet.app`，无需安装 Node.js；Windows 请按下文在本机构建。
+2. 点击侧边栏猫脸进入管理面板。“桌面伴侣”页提供“一键启动并连接桌宠”。完整 Mac 发行包已附带同级的 `EmotionPet.app`，无需安装 Node.js；Windows 使用同版本完整包。
 3. 首次换用新桌宠前退出旧版手工运行的伴侣，避免端口 19437 被占用。也可以双击开发版应用启动，再在 DSH 点击连接按钮自动配对，无需复制配对码。
 4. 配对后，审批、完成、错误或运行任务会出现在宠物气泡中；点击气泡打开对应 DSH 会话。任务列表也支持点击打开，不会代替你提交审批。
 5. 在“外观与互动”中设置昵称、收藏、键盘布局、显隐、透明度、置顶/穿透和自动启动；支持导出 JSON 备份、合并恢复。
 
-宿主账本统一管理经验、积分、皮肤、冷却和偏好；多个窗口串行结算，网络重试通过操作 ID 去重。首次连接会迁移当前浏览器的旧存档，迁移成功后清理浏览器不影响宿主数据。备份恢复采用合并方式，不减少已有成长、皮肤或消费记录。
+宿主账本统一管理经验、积分、皮肤、冷却和偏好；多个窗口串行结算，网络重试通过操作 ID 去重。首次连接迁移当前浏览器的旧显示偏好，进度统一保存到宿主。原宿主签名的完整备份支持合并已有成长、皮肤和消费记录。
 
 ## 陪伴养成
 
 幼年、少年、成年三个阶段随等级改变体型和自主动作；八款骨骼配饰与小窝支持免费试戴、积分兑换和独立穿戴。好感度来自摸头、喂食、玩耍和跳舞，与互动共用冷却；三种性格影响动作选择与频率。任务完成显示一次成长记录，重连不重播历史奖励。
+
+## 陪伴生活
+
+任务回合与日常互动会留下日记，也会带来可摆放的礼物。可在陪伴面板玩逗猫球、自定义猫咪毛色、绑定 DSH 会话并留下项目纪念。完整 JSON 备份由原宿主验证，旧版备份恢复显示偏好。详细规则见 `docs/COMPANION_PLAN.md`。
 
 ## 桌面和窗口内宠物
 
@@ -24,9 +28,11 @@ DSH 成长型 3D 桌宠，基于 MIT 许可的 7paws 渲染器重构，支持十
 
 页面内按键直接驱动宠物；原生桌宠还支持跨应用敲键盘响应，在托盘菜单开启。macOS 首次需要系统“输入监控”授权，允许后选择“重新连接键盘响应”；Windows 使用原生监听，无需 macOS 的授权步骤。两端都只传递打字节奏，不读取或保存输入文本、键码和应用名称。关闭开关即终止监听进程，偏好在本机保存。键盘外观关闭或启用减少动画时，不播放打字动作。DSH 手工消息的成长仍以提交日志为准，跨应用按键不计入消息奖励。
 
-## Windows 全局桌宠
+## Mac 与 Windows 完整包
 
-从 GitHub Actions 的“Windows global desktop pet”成功运行中下载 `emotion-pet-windows-x64`，解压其中的完整 ZIP。必须保留 `emotion-pet` 与 `EmotionPet-win` 同级。在 DSH 加载 `emotion-pet`、批准更新并重启，点击首页“启用全局桌宠”。运行完整包无需 Node.js。只下载源码、只安装 DSH 页面插件或使用 Mac 完整包都不会带上 Windows exe。
+两端加载同一套 DSH 插件源码，共用进度、皮肤、陪伴和任务逻辑。配套桌宠分别提供 `EmotionPet.app` 和 `EmotionPet-win`，负责各系统的浮窗和全局输入。同一次 CI 运行会分别构建和验证两端产物，插件和配套桌宠的版本必须一致。升级前请退出托盘中正在运行的旧桌宠。
+
+从 GitHub Actions 的“Desktop pet compatibility”成功运行中下载 `emotion-pet-windows`，解压其中的完整 ZIP。必须保留 `emotion-pet` 与 `EmotionPet-win` 同级。在 DSH 加载 `emotion-pet`、批准更新并重启，点击首页“启用全局桌宠”。运行完整包无需 Node.js。只下载源码、只安装 DSH 页面插件或使用 Mac 完整包都不会带上 Windows exe。
 
 原生桌宠启动在鼠标所在屏幕；可直接跨屏拖动，或从托盘“移动到显示器”选择任意屏幕。显示器拔出后恢复到剩余屏幕，内侧接缝不会触发收边。这里指所有物理显示器可用，不表示绕过 Windows 安全桌面、UAC 或独占全屏。
 
@@ -46,7 +52,7 @@ macOS 和 Windows 使用同一命令构建可直接打开的开发版应用；�
 npm run desktop:package
 ```
 
-macOS 产物为 `desktop/dist/EmotionPet.app`；Windows 产物为 `desktop/dist/EmotionPet-win/EmotionPet.exe`，使用时保留整个 `EmotionPet-win` 文件夹。Windows 编译监听模块使用系统 .NET Framework 4 的 C# 编译器；Mac 使用 Xcode Command Line Tools 的 Swift 编译器。运行打包产物无需 Node.js 或开发目录内的 Electron 依赖。
+macOS 产物为 `desktop/dist/EmotionPet.app`；Windows 产物为 `desktop/dist/EmotionPet-win/EmotionPet.exe`，使用时保留整个 `EmotionPet-win` 文件夹。Windows 编译监听模块使用系统 .NET Framework 4 的 C# 编译器；Mac 使用 Xcode Command Line Tools 的 Swift 编译器。Mac 开发包会在修改应用信息后进行本地临时签名并校验。运行打包产物无需 Node.js 或开发目录内的 Electron 依赖。
 
 开发时也可先执行 `npm run desktop:native` 构建本机监听模块，再手工启动：
 
@@ -64,7 +70,7 @@ npm run check
 node scripts/preview.mjs
 ```
 
-`check` 重新生成运行时、客户端及单文件预览，检查全部 JS 语法，并运行所有回归测试。当前 66 项测试通过。编辑 `src/` 后需要重新构建；编辑原生代码后重新启动桌宠，若使用开发版 app 则重新打包。
+`check` 重新生成运行时、客户端及单文件预览，检查全部 JS 语法，并运行所有回归测试。编辑 `src/` 后需要重新构建；编辑原生代码后重新启动桌宠，若使用开发版 app 则重新打包。
 
 `docs/preview.html` 是不接入真实账本的独立动画预览；完整管理面板需要 DSH 的 Remote、storageDomain、uiWorkspace 等服务。
 

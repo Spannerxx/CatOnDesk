@@ -3,7 +3,7 @@ import {moduleSource} from './module-source.mjs'
 const root = new URL('../',import.meta.url)
 const css = await readFile(new URL('src/ui/style.css',root),'utf8')
 let js = ''
-for(const file of ['src/core/catalog.js','src/core/companion.js','src/core/status.js','src/ui/renderer-runtime.js','src/ui/three-pet.js']) js+='\n'+moduleSource(await readFile(new URL(file,root),'utf8'))
+for(const file of ['src/core/catalog.js','src/core/life.js','src/core/companion.js','src/core/status.js','src/ui/renderer-runtime.js','src/ui/three-pet.js']) js+='\n'+moduleSource(await readFile(new URL(file,root),'utf8'))
 js+=`
 const host=document.getElementById('cat'),select=document.getElementById('coat'),mood=document.getElementById('mood');
 for(const s of SKINS){const option=document.createElement('option');option.value=s.id;option.textContent=s.name;select.append(option)}

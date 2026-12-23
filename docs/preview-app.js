@@ -26,6 +26,248 @@ const ACTIONS = {
   dance: { xp: 8, points: 1, cost: 0, cooldown: 45000, mood: 'dancing' },
 }
 
+
+const GIFTS = [
+  {id:'leaf',name:'窗边小叶子',color:'#9fb995'},
+  {id:'yarn',name:'暖橘毛线球',color:'#d7a375'},
+  {id:'feather',name:'薰衣草羽毛',color:'#c4b5d7'},
+  {id:'shell',name:'奶油小贝壳',color:'#e2c7ba'},
+  {id:'star',name:'小星星纪念牌',color:'#d6bc7c'},
+  {id:'bell',name:'银色小铃铛',color:'#b9c9cc'},
+]
+const HOME_SLOTS=['left','right','shelf']
+const LIFE_ACTIONS=['journal-pin','home-place','life-settings','coat-save','coat-select','coat-delete','project-create','project-bind','project-finish']
+const HABITS=['pet','feed','play','dance']
+const count=value=>Number.isSafeInteger(value)?Math.max(0,value):0
+const stamp=value=>Math.min(count(value),8640000000000000)
+const clean=(value,max=120)=>typeof value==='string'?value.replace(/[\u0000-\u001f]/g,'').trim().slice(0,max):''
+const list=value=>Array.isArray(value)?value:[]
+const entries=value=>value&&typeof value==='object'&&!Array.isArray(value)?Object.entries(value):[]
+const giftType=id=>GIFTS.some(g=>g.id===id)
+const idOf=id=>typeof id==='string'&&/^[a-zA-Z0-9_.:-]{1,250}$/.test(id)&&!['constructor','prototype','__proto__'].includes(id)
+const dedup=rows=>[...new Map(rows.map(row=>[row.id,row])).values()]
+function trimJournal(rows) {
+  const sorted=dedup(rows).sort((a,b)=>a.at-b.at)
+  const pinned=sorted.filter(e=>e.pinned).slice(-50)
+  return [...pinned,...sorted.filter(e=>!e.pinned).slice(-(200-pinned.length))].sort((a,b)=>a.at-b.at)
+}
+
+const normalizeHabits=value=>Object.fromEntries(HABITS.map(id=>[id,Math.min(10000,count(value?.[id]))]))
+function normalizeAppearance(value) {
+  if(!SKINS.some(s=>s.id===value?.baseSkin))return null
+  const colors=Object.fromEntries(['fur','eye','eye2'].filter(key=>typeof value.colors?.[key]==='string'&&/^#[\da-f]{6}$/i.test(value.colors[key])).map(key=>[key,value.colors[key].toLowerCase()]))
+  return Object.keys(colors).length?{baseSkin:value.baseSkin,colors}:null
+}
+function normalizeHomeItems(value) {
+  const seenSlots=new Set(),seenTypes=new Set()
+  return list(value).slice(0,12).filter(row=>{
+    if(!HOME_SLOTS.includes(row?.slot)||!giftType(row.type)||seenSlots.has(row.slot)||seenTypes.has(row.type))return false
+    seenSlots.add(row.slot)
+    seenTypes.add(row.type)
+    return true
+  }).map(({slot,type})=>({slot,type}))
+}
+function normalizeGiftNotice(value,now=Date.now()) {
+  const at=stamp(value?.at)
+  return giftType(value?.type)&&idOf(value.id)&&at>0&&at<=now&&now-at<12000?{id:value.id,type:value.type,at}:null
+}
+function newLife() {
+  return {startedAt:0,habits:normalizeHabits(),journal:[],seen:{},levelMilestone:0,completed:0,gifts:[],ownedGifts:[],giftDay:'',giftToday:0,home:{left:null,right:null,shelf:null},autonomy:true,coats:[],selectedCoat:null,projects:[],bindings:{}}
+}
+function normalizeLife(value) {
+  const s=newLife(),v=value||{}
+  s.startedAt=stamp(v.startedAt)
+  for(const key of ['completed','levelMilestone'])s[key]=count(v[key])
+  s.giftDay=typeof v.giftDay==='string'&&/^\d{4}-\d\d-\d\d$/.test(v.giftDay)?v.giftDay:''
+  s.giftToday=Math.min(3,count(v.giftToday))
+  s.habits=normalizeHabits(v.habits)
+  s.autonomy=v.autonomy!==false
+  s.seen=Object.fromEntries(entries(v.seen).filter(([id])=>idOf(id)).slice(-2000).map(([id,row])=>[id,{completed:count(row?.completed),errors:count(row?.errors),needsRecovery:row?.needsRecovery===true,seq:count(row?.seq)}]))
+  s.journal=trimJournal(list(v.journal).filter(x=>idOf(x?.id)).map(x=>({id:x.id,kind:clean(x.kind,24),title:clean(x.title),at:stamp(x.at),pinned:x.pinned===true})))
+  s.gifts=dedup(list(v.gifts).filter(x=>idOf(x?.id)&&giftType(x.type)).map(x=>({id:x.id,type:x.type,at:stamp(x.at)}))).sort((a,b)=>a.at-b.at).slice(-240)
+  s.ownedGifts=GIFTS.filter(g=>s.gifts.some(x=>x.type===g.id)||list(v.ownedGifts).includes(g.id)).map(g=>g.id)
+  for(const {slot,type} of normalizeHomeItems(HOME_SLOTS.map(slot=>({slot,type:v.home?.[slot]}))))if(s.ownedGifts.includes(type))s.home[slot]=type
+  s.coats=dedup(list(v.coats).flatMap(row=>{
+    const appearance=normalizeAppearance(row)
+    return appearance&&idOf(row.id)?[{id:row.id,name:clean(row.name,24)||'我的猫',...appearance}]:[]
+  })).slice(-12)
+  s.selectedCoat=s.coats.some(coat=>coat.id===v.selectedCoat)?v.selectedCoat:null
+  s.projects=dedup(list(v.projects).filter(row=>idOf(row?.id)).map(row=>({id:row.id,title:clean(row.title,60)||'共同项目',completed:count(row.completed),finishedAt:stamp(row.finishedAt)}))).slice(-20)
+  s.bindings=Object.fromEntries(entries(v.bindings).filter(([id,pid])=>idOf(id)&&s.projects.some(p=>p.id===pid&&!p.finishedAt)).slice(-2000))
+  return s
+}
+function remember(state,id,kind,title,now) {
+  if(!state.journal.some(row=>row.id===id))state.journal=trimJournal([...state.journal,{id,kind,title,at:now,pinned:false}])
+}
+function begin(state,now) {
+  if(state.startedAt)return
+  state.startedAt=now
+  remember(state,'welcome','milestone','从今天开始，留下我们的共同回忆',now)
+}
+function give(state,id,type,now) {
+  if(state.gifts.some(row=>row.id===id))return
+  state.gifts=[...state.gifts,{id,type,at:now}].slice(-240)
+  if(!state.ownedGifts.includes(type))state.ownedGifts.push(type)
+  remember(state,'gift:'+id,'gift','收到'+GIFTS.find(g=>g.id===type).name,now)
+}
+function giftFor(id) {
+  let index=0
+  for(const char of id)index=(index*31+char.charCodeAt(0))%65521
+  return GIFTS[index%GIFTS.length].id
+}
+function observeLife(profile,snapshots,now,level,liveTurn=null,priorSessions=null) {
+  const state=normalizeLife(profile.life)
+  let changed=!state.startedAt
+  begin(state,now)
+  for(const [id,view] of snapshots) {
+    if(!idOf(id)||!Number.isSafeInteger(view?.completed)||!Number.isSafeInteger(view?.errors))continue
+    const completed=count(view.completed),errors=count(view.errors),seq=count(view.eventSeq)
+    const stored=Object.hasOwn(state.seen,id)?state.seen[id]:null
+    if(stored&&stored.completed>=completed&&stored.errors>=errors)continue
+    const priorTurns=priorSessions&&Object.hasOwn(priorSessions,id)?priorSessions[id].turns:undefined
+    const isNewLiveTurn=Number.isSafeInteger(view.turns)&&(view.turns>(priorTurns||0))
+    const old=stored??{completed:Math.max(0,completed-(isNewLiveTurn&&liveTurn==='completed'?1:0)),errors:Math.max(0,errors-(isNewLiveTurn&&liveTurn==='error'?1:0))}
+    const successes=Math.max(0,completed-old.completed),failures=Math.max(0,errors-old.errors)
+    state.seen[id]={completed:Math.max(completed,old.completed),errors:Math.max(errors,old.errors),needsRecovery:!successes&&Boolean(failures||old.needsRecovery),seq:Math.max(seq,old.seq||0)}
+    changed=true
+    if(!successes)continue
+    state.completed+=successes
+    if(state.completed===successes)remember(state,'first-task','milestone','第一次共同完成任务',now)
+    const project=state.projects.find(row=>row.id===state.bindings[id]&&!row.finishedAt)
+    if(project)project.completed+=successes
+    const event='task:'+id+':'+completed
+    remember(state,event,'task',successes>1?'一起完成了 '+successes+' 轮任务':'又一起完成了一轮任务',now)
+    if(old.needsRecovery||failures)remember(state,'recover:'+id+':'+completed,'recovery','遇到问题后，我们又向前走了一步',now)
+    const day=new Date(now).toISOString().slice(0,10)
+    if(day>state.giftDay){state.giftDay=day;state.giftToday=0}
+    if(day===state.giftDay&&state.giftToday<3){
+      give(state,event,giftFor(event),now)
+      state.giftToday++
+    }
+  }
+  const milestone=Math.floor(level/10)*10
+  if(milestone>state.levelMilestone){
+    state.levelMilestone=milestone
+    remember(state,'level:'+milestone,'milestone','一起长到 Lv.'+milestone,now)
+    changed=true
+  }
+  return changed?{...profile,life:normalizeLife(state)}:profile
+}
+function trainLife(profile,id,now) {
+  const state=normalizeLife(profile.life)
+  if(!HABITS.includes(id))return profile
+  begin(state,now)
+  const n=++state.habits[id]
+  if([1,5,20,50].includes(n))remember(state,'habit:'+id+':'+n,'habit',({pet:'一起摸摸',feed:'一起开饭',play:'一起玩耍',dance:'一起庆祝'})[id]+' · 第 '+n+' 次',now)
+  return {...profile,life:normalizeLife(state)}
+}
+function manageLife(profile,action,payload,now) {
+  const state=normalizeLife(profile.life),fail=error=>({profile,error})
+  begin(state,now)
+  switch(action) {
+    case 'journal-pin': {
+      const entry=state.journal.find(row=>row.id===payload.id)
+      if(!entry||typeof payload.pinned!=='boolean')return fail('invalid')
+      if(payload.pinned&&!entry.pinned&&state.journal.filter(row=>row.pinned).length>=50)return fail('capacity')
+      entry.pinned=payload.pinned
+      break
+    }
+    case 'home-place': {
+      const {slot,type}=payload
+      if(!HOME_SLOTS.includes(slot))return fail('invalid')
+      if(type!==null&&!state.ownedGifts.includes(type))return fail('locked')
+      for(const old of HOME_SLOTS)if(state.home[old]===type)state.home[old]=null
+      state.home[slot]=type
+      break
+    }
+    case 'life-settings':
+      if(typeof payload.autonomy!=='boolean')return fail('invalid')
+      state.autonomy=payload.autonomy
+      break
+    case 'coat-save': {
+      const appearance=normalizeAppearance(payload),name=clean(payload.name,24)
+      if(!appearance||!name||!idOf(payload.id))return fail('invalid')
+      if(!profile.owned.includes(appearance.baseSkin))return fail('locked')
+      if(state.coats.length>=12&&!state.coats.some(row=>row.id===payload.id))return fail('capacity')
+      state.coats=[...state.coats.filter(row=>row.id!==payload.id),{id:payload.id,name,...appearance}]
+      state.selectedCoat=payload.id
+      profile={...profile,skin:appearance.baseSkin}
+      break
+    }
+    case 'coat-select': {
+      if(payload.id===null){state.selectedCoat=null;break}
+      const coat=state.coats.find(row=>row.id===payload.id)
+      if(!coat||!profile.owned.includes(coat.baseSkin))return fail('locked')
+      state.selectedCoat=coat.id
+      profile={...profile,skin:coat.baseSkin}
+      break
+    }
+    case 'coat-delete':
+      state.coats=state.coats.filter(row=>row.id!==payload.id)
+      if(state.selectedCoat===payload.id)state.selectedCoat=null
+      break
+    case 'project-create': {
+      const title=clean(payload.title,60)
+      if(!idOf(payload.id)||!title)return fail('invalid')
+      if(state.projects.some(row=>row.id===payload.id))return fail('exists')
+      if(state.projects.length>=20)return fail('capacity')
+      state.projects.push({id:payload.id,title,completed:0,finishedAt:0})
+      break
+    }
+    case 'project-bind':
+      if(!idOf(payload.sessionId))return fail('invalid')
+      if(payload.projectId===null){delete state.bindings[payload.sessionId];break}
+      if(!state.projects.some(row=>row.id===payload.projectId&&!row.finishedAt))return fail('invalid')
+      state.bindings[payload.sessionId]=payload.projectId
+      break
+    case 'project-finish': {
+      const project=state.projects.find(row=>row.id===payload.id)
+      if(!project)return fail('invalid')
+      if(!project.completed)return fail('empty-project')
+      if(!project.finishedAt){
+        project.finishedAt=now
+        remember(state,'project:'+project.id,'project','共同完成项目 · '+project.title,now)
+        give(state,'project:'+project.id,'star',now)
+      }
+      break
+    }
+    default:return fail('invalid')
+  }
+  return {profile:{...profile,life:normalizeLife(state)}}
+}
+function mergeLife(current,backup) {
+  const a=normalizeLife(current),b=normalizeLife(backup)
+  const seen={...b.seen}
+  for(const [id,row] of Object.entries(a.seen)){
+    const old=seen[id]
+    seen[id]={...(!old||row.seq>=old.seq?row:old),completed:Math.max(row.completed,old?.completed||0),errors:Math.max(row.errors,old?.errors||0)}
+  }
+  const projects=new Map(b.projects.map(p=>[p.id,p]))
+  for(const project of a.projects){
+    const old=projects.get(project.id)
+    projects.set(project.id,old?{...project,completed:Math.max(project.completed,old.completed),finishedAt:Math.max(project.finishedAt,old.finishedAt)}:project)
+  }
+  const giftDay=a.giftDay>b.giftDay?a.giftDay:b.giftDay
+  return normalizeLife({
+    ...(a.startedAt?a:b),seen,giftDay,
+    giftToday:Math.max(a.giftDay===giftDay?a.giftToday:0,b.giftDay===giftDay?b.giftToday:0),
+    completed:Math.max(a.completed,b.completed),levelMilestone:Math.max(a.levelMilestone,b.levelMilestone),
+    habits:Object.fromEntries(HABITS.map(key=>[key,Math.max(a.habits[key],b.habits[key])])),
+    journal:dedup([...b.journal,...a.journal]),gifts:dedup([...b.gifts,...a.gifts]),
+    ownedGifts:[...new Set([...a.ownedGifts,...b.ownedGifts])],
+    coats:dedup([...b.coats,...a.coats]),projects:[...projects.values()],bindings:{...b.bindings,...a.bindings},
+  })
+}
+function lifeView(profile,now=Date.now()) {
+  const state=profile.life||newLife()
+  const coat=state.coats.find(row=>row.id===state.selectedCoat&&row.baseSkin===profile.skin)
+  return {
+    habits:normalizeHabits(state.habits),autonomy:state.autonomy,
+    homeItems:HOME_SLOTS.filter(slot=>state.home[slot]).map(slot=>({slot,type:state.home[slot]})),
+    appearance:coat?normalizeAppearance(coat):null,giftNotice:normalizeGiftNotice(state.gifts.at(-1),now),
+  }
+}
+
 /** Companion rules are independent of rendering, persistence and operating systems. */
 const STAGES=[
  {id:'kitten',name:'幼年',level:1,scale:.86,head:1.12},
@@ -60,7 +302,7 @@ function normalizeCompanion(value,interactions=0){
 function companionView(profile,level){
  const care=normalizeCompanion(profile.companion,profile.interactions)
  const bond=care.affection>=500?'心有灵犀':care.affection>=180?'亲密伙伴':care.affection>=60?'渐渐熟悉':'初次相伴'
- return {...care,stage:stageFor(level).id,bond}
+ return {...care,stage:stageFor(level).id,bond,...lifeView(profile)}
 }
 function behaviorProfile(companion){
  const stage=STAGES.find(s=>s.id===companion?.stage)||STAGES[0]
@@ -68,6 +310,10 @@ function behaviorProfile(companion){
  const personality=companion?.personality
  const preferred=personality==='playful'?['tail','tilt','pounce','ear']:personality==='curious'?['lookL','lookR','tilt','groom']:['lick','stretch','loaf','curl','yawn']
  const pool=[...allowed,...preferred.filter(id=>allowed.includes(id))]
+ const habits=normalizeHabits(companion?.habits)
+ if(habits.pet>=5)pool.push('tilt','tail')
+ if(habits.feed>=3)pool.push('lick')
+ if(habits.play>=3&&allowed.includes('pounce'))pool.push('pounce','pounce')
  const closeness=Math.max(0,Math.min(1000,Number(companion?.affection)||0))/1000
  const interval=personality==='playful'?[6500,12000]:personality==='curious'?[8500,16500]:[12000,23000]
  return {pool,min:Math.round(interval[0]*(1-.15*closeness)),max:Math.round(interval[1]*(1-.15*closeness))}
@@ -202,11 +448,58 @@ function createCompanionRig(THREE,{actorRoot,head,torso,scene}){
   oval(bed,color,0,.015,.2,1.08,.085,.69)
   if(id!=='bed-cloud'){const rim=ring(bed,dark,.04,.85,.105,1.32,.83);rim.position.z=.15}
  }
- let target={scale:1,head:1},headFactor=1,initialized=false
+ const props = new Map()
+ const giftColors={leaf:'#9fb995',yarn:'#d7a375',feather:'#c4b5d7',shell:'#e2c7ba',star:'#d6bc7c',bell:'#b9c9cc'}
+ function giftMesh(type,parent){
+  const color=giftColors[type]
+  if(type==='yarn'){
+   oval(parent,color,0,.13,0,.16,.16,.16)
+   for(let i=0;i<3;i++){
+    const loop=new THREE.Mesh(new THREE.TorusGeometry(.16,.01,6,24),soft('#f3ddc6'))
+    loop.rotation.set(i*.8,.5+i,0);loop.position.y=.13;parent.add(loop)
+   }
+  }else if(type==='leaf'){
+   const leaf=oval(parent,color,0,.1,0,.22,.04,.10);leaf.rotation.z=.45
+   oval(parent,'#748c6a',-.08,.05,0,.13,.014,.015)
+  }else if(type==='feather'){
+   const feather=oval(parent,color,0,.16,0,.09,.23,.035);feather.rotation.z=-.45
+  }else if(type==='shell'){
+   for(let i=0;i<5;i++)oval(parent,i%2?color:'#f3e1d7',(i-2)*.055,.10-Math.abs(i-2)*.01,0,.045,.15,.08)
+  }else if(type==='bell'){
+   oval(parent,color,0,.12,0,.15,.15,.12);oval(parent,'#85999d',0,.025,.02,.17,.035,.13)
+  }else{
+   const shape=new THREE.Shape()
+   for(let i=0;i<10;i++){
+    const angle=i*Math.PI/5+Math.PI/2,radius=i%2?.095:.20
+    shape[i===0?'moveTo':'lineTo'](Math.cos(angle)*radius,Math.sin(angle)*radius)
+   }
+   shape.closePath()
+   const star=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.045,bevelEnabled:false}),soft(color))
+   star.position.y=.18;parent.add(star)
+  }
+ }
+ for(const [slot,x,y,z] of [['left',-1.08,.10,.85],['right',1.08,.10,.85],['shelf',-.95,.65,-.15],['delivery',-.5,.12,.90]]){
+  const parent=group('gift:'+slot,scene);parent.position.set(x,y,z)
+  const meshes=new Map()
+  props.set(slot,{parent,meshes})
+ }
+ let giftUntil=0,homeHasYarn=false
+  let target={scale:1,head:1},headFactor=1,initialized=false
  const behavior={pool:['lookL','lookR','tilt','lick','stretch'],min:12000,max:23000}
  return {behavior,update(config={}){
   target={scale:config.scale||1,head:config.head||1}
-  for(const [id,node]of groups)node.visible=Object.values(config.equipped||{}).includes(id)
+  for(const [id,node]of groups)if(!id.startsWith('gift:'))node.visible=Object.values(config.equipped||{}).includes(id)
+  giftUntil=config.giftNotice?config.giftNotice.at+12000:0
+  homeHasYarn=false
+  for(const [slot,{parent,meshes}] of props){
+   const type=slot==='delivery'?config.giftNotice?.type:config.homeItems?.find(item=>item.slot===slot)?.type
+   if(type&&giftColors[type]&&!meshes.has(type)){
+    const mesh=new THREE.Group();giftMesh(type,mesh);parent.add(mesh);meshes.set(type,mesh)
+   }
+   parent.visible=meshes.has(type)
+   for(const [id,mesh] of meshes)mesh.visible=id===type
+   if(type==='yarn'&&slot!=='delivery')homeHasYarn=true
+  }
   if(config.behavior)Object.assign(behavior,config.behavior)
   if(!initialized){actorRoot.scale.setScalar(target.scale);headFactor=target.head;initialized=true}
  },frame(dt,t,reduced,shape){
@@ -215,8 +508,12 @@ function createCompanionRig(THREE,{actorRoot,head,torso,scene}){
   actorRoot.scale.setScalar(size)
   headFactor+=(target.head-headFactor)*easing
   head.scale.set(shape.headSize*shape.headW*headFactor,shape.headSize*shape.headH*headFactor,shape.headSize*headFactor)
+  if(giftUntil&&Date.now()>=giftUntil){props.get('delivery').parent.visible=false;giftUntil=0}
+  if(homeHasYarn&&!reduced){
+   for(const [slot,{meshes}] of props)if(slot!=='delivery'&&meshes.get('yarn')?.visible)meshes.get('yarn').rotation.y=.25*Math.sin(t/900)
+  }
   ribbon.rotation.z=.22+(reduced?0:Math.sin(t/1300)*.025)
- },transitioning(){return Math.abs(actorRoot.scale.x-target.scale)>.001||Math.abs(headFactor-target.head)>.001}}
+ },transitioning(){return Boolean(giftUntil)||Math.abs(actorRoot.scale.x-target.scale)>.001||Math.abs(headFactor-target.head)>.001}}
 }
 
 // Generated by scripts/gen-cat3d.py from scripts/cat3d-source.html. Do not edit.
@@ -1327,6 +1624,16 @@ const renderCaptureFrame = opacity => {
 return {
   releasePet: endPet,
   setCompanion(config) { companionRig.update(config); },
+  setAppearance(value) {
+    const palette={...COATS[coatIndex(value.base)],...value.colors};
+    if(pendingHandoff) pendingHandoff.palette=palette;else applyCoat(palette);
+    resumeFrameLoop();
+  },
+  performIdle(action) {
+    const now=performance.now();
+    if(taskMood!=='idle'||reduceMotion||!['stretch','loaf','lookL','tilt','pounce'].includes(action)||now-S.lastInput<3000)return;
+    S.act=action;S.actUntil=now+4000;S.nextAct=now+8000;resumeFrameLoop();
+  },
   setTaskMood(mood) {
     if (mood === taskMood) return;
     const previous = taskMood; taskMood = mood;
@@ -1429,7 +1736,7 @@ function bindPageKeyboard(onKeys, target = window, page = document) {
 function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   const api = factory(host,{ coat:COAT_MAP[initial.skin] || 'siamese', idleActions:true, pixelRatio:Math.min(devicePixelRatio || 1,1.5),onError })
   if (!api) throw new Error('WebGL unavailable')
-  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey=''
+  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey='',appearanceKey='',cueKey=''
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let heldKeys = new Set(),lastLocalInput=-Infinity
   api.setOptions({followKeys:true,showKeyLabels:false})
@@ -1444,11 +1751,22 @@ function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   },380)
   function update(value) {
     mood = value.mood || 'idle'; prefs = value.prefs || {}
-    const companion=normalizeCompanion(value.companion),stage=stageFor(value.level||1)
+    const companion={...normalizeCompanion(value.companion),habits:normalizeHabits(value.companion?.habits),homeItems:normalizeHomeItems(value.companion?.homeItems),giftNotice:normalizeGiftNotice(value.companion?.giftNotice)}
+    const stage=stageFor(value.level||1)
     const nextCompanionKey=JSON.stringify([companion,stage.id])
     if(nextCompanionKey!==companionKey){companionKey=nextCompanionKey;api.setCompanion?.({...companion,scale:stage.scale,head:stage.head,behavior:behaviorProfile({...companion,stage:stage.id})})}
     if(value.skin !== currentSkin) { currentSkin=value.skin; api.switchCoat(COAT_MAP[value.skin] || 'siamese') }
+    const appearance=normalizeAppearance(value.companion?.appearance)
+    const key=JSON.stringify([currentSkin,appearance])
+    if(key!==appearanceKey){
+      appearanceKey=key
+      api.setAppearance?.({base:COAT_MAP[currentSkin]||'siamese',colors:appearance?.baseSkin===currentSkin?appearance.colors:{}})
+    }
     api.setTaskMood(mood)
+    if(value.cue?.id!==cueKey){
+      cueKey=value.cue?.id||''
+      if(value.cue?.until>Date.now()&&!reduced.matches&&prefs.idle!==false)api.performIdle?.(value.cue.action)
+    }
     const operational=['coding','thinking','waiting','error','loading'].includes(mood)
     const nextKey=JSON.stringify([prefs,operational])
     if(nextKey === optionsKey) return
@@ -1461,14 +1779,14 @@ function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   return { update, typingPulse,pointerInput, headAt:(x,y)=>api.headSideAt(x,y), releasePet:()=>api.releasePet(), dispose() { disposed=true;clearInterval(timer);unbind();unsubscribe();api.destroy() } }
 }
 function createThreeArt(React,h,Fallback) {
-  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource}) {
+  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue}) {
     const host=React.useRef(null),control=React.useRef(null),headPress=React.useRef(false),[failed,setFailed]=React.useState(false)
-    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource}
+    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource,cue});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource,cue}
     React.useEffect(()=>{
       try { control.current=mount3DPet(host.current,latest.current,()=>setFailed(true)) } catch {setFailed(true)}
       return ()=>{control.current?.dispose();control.current=null}
     },[])
-    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level])
+    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level,cue])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
     if(failed)return h(Fallback,{skin,mood,size})

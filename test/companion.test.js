@@ -45,7 +45,8 @@ test('decorations enforce level, affection and price and never charge again for 
 test('concurrent wardrobe transactions, receipt replay and restore preserve new growth',async()=>{
  const data=new Map(),ledger=createLedger({get:id=>data.get(id),put:async(id,v)=>data.set(id,structuredClone(v))},()=>100000)
  const p={...newProfile(),bonusXP:20000,bonusPoints:100};p.companion.affection=200
- await ledger.call('migrate',{profile:p});const backup=await ledger.call('backup')
+ data.set('owner',{profile:p,migrated:true,receipts:[]})
+ const backup=await ledger.call('backup')
  const [a,b]=await Promise.all([ledger.call('decorate',{id:'bow-rose',requestId:'a'}),ledger.call('decorate',{id:'beret-lavender',requestId:'b'})])
  assert.equal(a.error,null);assert.equal(b.error,'points')
  assert.equal((await ledger.call('decorate',{id:'bow-rose',requestId:'a'})).profile.spent,30)

@@ -1,22 +1,36 @@
-name: Windows global desktop pet
+name: Desktop pet compatibility
 on:
   push:
-    branches: [main]
+    branches: [main, integration/2.3.0]
     paths:
       - 'desktop/**'
       - 'src/**'
       - 'scripts/**'
       - 'test/**'
       - 'vendor/**'
+      - 'client.js'
+      - 'index.js'
       - 'package.json'
+      - 'cordis.patch.yml'
       - '.github/workflows/windows-desktop.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
+  desktop:
+    name: Build and verify ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos
+            node-platform: darwin
+          - runner: windows-latest
+            platform: windows
+            node-platform: win32
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -24,27 +38,40 @@ jobs:
           node-version: '24'
       - name: Install Electron runtime
         run: npm install --prefix desktop --no-audit --no-fund
-      - name: Verify code and regressions
+      - name: Verify code and shared version
         run: npm run check
-      - name: Compile Windows input helper and package desktop app
+      - name: Compile input helper and package desktop app
         run: npm run desktop:package
-      - name: Test packaged native window
+      - name: Test packaged native window and companion version
         run: npm run desktop:smoke
-      - name: Stage complete Windows distribution
+      - name: Stage and zip Windows distribution
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
-          $destination = Join-Path $env:RUNNER_TEMP "emotion-pet-$version-windows-x64"
+          $arch = node -p process.arch
+          $destination = Join-Path $env:RUNNER_TEMP "emotion-pet-$version-windows-$arch"
           node scripts/release.mjs $destination
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item .cache/desktop-smoke-win32.json $destination
           Compress-Archive -Path $destination -DestinationPath "$destination.zip"
-          "WINDOWS_ZIP=$destination.zip" >> $env:GITHUB_ENV
-      - name: Upload complete Windows ZIP
+          "DESKTOP_ZIP=$destination.zip" >> $env:GITHUB_ENV
+      - name: Stage and zip Mac distribution
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          arch=$(node -p process.arch)
+          destination="$RUNNER_TEMP/emotion-pet-$version-macos-$arch"
+          node scripts/release.mjs "$destination"
+          cp .cache/desktop-smoke-darwin.json "$destination"
+          ditto -c -k --keepParent "$destination" "$destination.zip"
+          echo "DESKTOP_ZIP=$destination.zip" >> "$GITHUB_ENV"
+      - name: Upload complete ZIP
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: emotion-pet-windows-x64
-          path: ${{ env.WINDOWS_ZIP }}
+          name: emotion-pet-${{ matrix.platform }}
+          path: ${{ env.DESKTOP_ZIP }}
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -52,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: windows-native-diagnostics
-          path: .cache/desktop-smoke-win32.json
+          name: ${{ matrix.platform }}-native-diagnostics
+          path: .cache/desktop-smoke-${{ matrix.node-platform }}.json
           if-no-files-found: ignore
           retention-days: 14

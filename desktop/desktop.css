@@ -4,3 +4,5 @@ main{position:relative;-webkit-app-region:no-drag;width:220px;height:202px}main 
 #task-bubble{position:absolute;left:3px;top:28px;max-width:214px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;z-index:4;padding:4px 8px;font-size:10px;-webkit-app-region:no-drag}#task-bubble[hidden]{display:none}body[data-dock] #task-bubble{display:none}
 #celebration{position:absolute;z-index:5;left:8px;right:8px;top:54px;border:1px solid #ded1b1;border-radius:12px;background:#fff8e8ed;color:#726045;padding:8px;font-size:10px;pointer-events:none;animation:ep-celebrate-in .5s ease-out}#celebration[hidden],body[data-dock] #celebration{display:none}
 #input-status{display:block;max-width:204px;margin:5px auto 0;font-size:9px;line-height:1.5;white-space:normal}body[data-dock] #input-status{display:none}
+
+#invitation{position:absolute;top:34px;left:8px;right:8px;padding:5px 8px;border-radius:10px;background:#edf4eef2;color:#354c40;font:11px system-ui;text-align:center;pointer-events:none;z-index:3}#invitation[hidden],body[data-dock] #invitation{display:none}

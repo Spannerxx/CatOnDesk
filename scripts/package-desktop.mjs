@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {fileURLToPath} from 'node:url'
 import {dirname,join} from 'node:path'
@@ -22,5 +23,7 @@ await writeFile(join(app,'package.json'),JSON.stringify({name:'emotion-pet-deskt
 if(mac){const plist=join(destination,'Contents/Info.plist')
 const xml=(await readFile(plist,'utf8')).replace(/(<key>CFBundleIdentifier<\/key>\s*<string>)[^<]+/, '$1local.dsh.emotion-pet').replace(/(<key>CFBundleName<\/key>\s*<string>)[^<]+/, '$1EmotionPet').replace(/(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]+/, '$1Emotion Pet').replace(/(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]+/,'$1'+manifest.version).replace(/(<key>CFBundleVersion<\/key>\s*<string>)[^<]+/,'$1'+manifest.version)
 await writeFile(plist,xml)
+execFileSync('/usr/bin/codesign',['--force','--deep','--sign','-',destination],{stdio:'inherit'})
+execFileSync('/usr/bin/codesign',['--verify','--deep','--strict',destination],{stdio:'inherit'})
 }
 console.log('Built desktop development application:',destination)

@@ -32,11 +32,58 @@ export function createCompanionRig(THREE,{actorRoot,head,torso,scene}){
   oval(bed,color,0,.015,.2,1.08,.085,.69)
   if(id!=='bed-cloud'){const rim=ring(bed,dark,.04,.85,.105,1.32,.83);rim.position.z=.15}
  }
- let target={scale:1,head:1},headFactor=1,initialized=false
+ const props = new Map()
+ const giftColors={leaf:'#9fb995',yarn:'#d7a375',feather:'#c4b5d7',shell:'#e2c7ba',star:'#d6bc7c',bell:'#b9c9cc'}
+ function giftMesh(type,parent){
+  const color=giftColors[type]
+  if(type==='yarn'){
+   oval(parent,color,0,.13,0,.16,.16,.16)
+   for(let i=0;i<3;i++){
+    const loop=new THREE.Mesh(new THREE.TorusGeometry(.16,.01,6,24),soft('#f3ddc6'))
+    loop.rotation.set(i*.8,.5+i,0);loop.position.y=.13;parent.add(loop)
+   }
+  }else if(type==='leaf'){
+   const leaf=oval(parent,color,0,.1,0,.22,.04,.10);leaf.rotation.z=.45
+   oval(parent,'#748c6a',-.08,.05,0,.13,.014,.015)
+  }else if(type==='feather'){
+   const feather=oval(parent,color,0,.16,0,.09,.23,.035);feather.rotation.z=-.45
+  }else if(type==='shell'){
+   for(let i=0;i<5;i++)oval(parent,i%2?color:'#f3e1d7',(i-2)*.055,.10-Math.abs(i-2)*.01,0,.045,.15,.08)
+  }else if(type==='bell'){
+   oval(parent,color,0,.12,0,.15,.15,.12);oval(parent,'#85999d',0,.025,.02,.17,.035,.13)
+  }else{
+   const shape=new THREE.Shape()
+   for(let i=0;i<10;i++){
+    const angle=i*Math.PI/5+Math.PI/2,radius=i%2?.095:.20
+    shape[i===0?'moveTo':'lineTo'](Math.cos(angle)*radius,Math.sin(angle)*radius)
+   }
+   shape.closePath()
+   const star=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.045,bevelEnabled:false}),soft(color))
+   star.position.y=.18;parent.add(star)
+  }
+ }
+ for(const [slot,x,y,z] of [['left',-1.08,.10,.85],['right',1.08,.10,.85],['shelf',-.95,.65,-.15],['delivery',-.5,.12,.90]]){
+  const parent=group('gift:'+slot,scene);parent.position.set(x,y,z)
+  const meshes=new Map()
+  props.set(slot,{parent,meshes})
+ }
+ let giftUntil=0,homeHasYarn=false
+  let target={scale:1,head:1},headFactor=1,initialized=false
  const behavior={pool:['lookL','lookR','tilt','lick','stretch'],min:12000,max:23000}
  return {behavior,update(config={}){
   target={scale:config.scale||1,head:config.head||1}
-  for(const [id,node]of groups)node.visible=Object.values(config.equipped||{}).includes(id)
+  for(const [id,node]of groups)if(!id.startsWith('gift:'))node.visible=Object.values(config.equipped||{}).includes(id)
+  giftUntil=config.giftNotice?config.giftNotice.at+12000:0
+  homeHasYarn=false
+  for(const [slot,{parent,meshes}] of props){
+   const type=slot==='delivery'?config.giftNotice?.type:config.homeItems?.find(item=>item.slot===slot)?.type
+   if(type&&giftColors[type]&&!meshes.has(type)){
+    const mesh=new THREE.Group();giftMesh(type,mesh);parent.add(mesh);meshes.set(type,mesh)
+   }
+   parent.visible=meshes.has(type)
+   for(const [id,mesh] of meshes)mesh.visible=id===type
+   if(type==='yarn'&&slot!=='delivery')homeHasYarn=true
+  }
   if(config.behavior)Object.assign(behavior,config.behavior)
   if(!initialized){actorRoot.scale.setScalar(target.scale);headFactor=target.head;initialized=true}
  },frame(dt,t,reduced,shape){
@@ -45,6 +92,10 @@ export function createCompanionRig(THREE,{actorRoot,head,torso,scene}){
   actorRoot.scale.setScalar(size)
   headFactor+=(target.head-headFactor)*easing
   head.scale.set(shape.headSize*shape.headW*headFactor,shape.headSize*shape.headH*headFactor,shape.headSize*headFactor)
+  if(giftUntil&&Date.now()>=giftUntil){props.get('delivery').parent.visible=false;giftUntil=0}
+  if(homeHasYarn&&!reduced){
+   for(const [slot,{meshes}] of props)if(slot!=='delivery'&&meshes.get('yarn')?.visible)meshes.get('yarn').rotation.y=.25*Math.sin(t/900)
+  }
   ribbon.rotation.z=.22+(reduced?0:Math.sin(t/1300)*.025)
- },transitioning(){return Math.abs(actorRoot.scale.x-target.scale)>.001||Math.abs(headFactor-target.head)>.001}}
+ },transitioning(){return Boolean(giftUntil)||Math.abs(actorRoot.scale.x-target.scale)>.001||Math.abs(headFactor-target.head)>.001}}
 }

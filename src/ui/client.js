@@ -1,3 +1,6 @@
+import {createIdleDirector} from '../core/director.js'
+import {createLifePanel} from './life-panel.js'
+import {GIFTS} from '../core/life.js'
 import { SKINS, FEATURES, ACTIONS } from '../core/catalog.js'
 import { totals } from '../core/progression.js'
 import {STAGES,PERSONALITIES,DECORATIONS,DECOR_SLOTS,companionView,stageFor} from '../core/companion.js'
@@ -11,8 +14,8 @@ import { createThreeArt } from './three-pet.js'
 import {selectTask} from '../core/tasks.js'
 import {createInputChannel,INPUT_LABELS} from './input-channel.js'
 import { drop, place } from './geometry.js'
-export function createClient(React, CSS) {
-  const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt)
+export function createClient(React, CSS, version) {
+  const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt), LifePanel=createLifePanel(React,h)
   let local
   try { local = window.localStorage } catch { local = { getItem() { throw Error('storage unavailable') }, setItem() { throw Error('storage unavailable') } } }
   let hostContext=null,hostRemote=null,panelOpen=0
@@ -21,6 +24,7 @@ export function createClient(React, CSS) {
   const update=store.update.bind(store);store.update=fn=>update(fn).catch(error=>{tell('设置未保存：'+error.message)})
   let live = { mood: 'loading', running: 0, waiting: 0, tasks: [] }, reaction = null, celebration=null, notice = '', nativeKey = '', nativeState = '未连接 / Disconnected',nativeConnected=false
   const completionTracker=createCompletionTracker()
+  const director=createIdleDirector();let idleCue=null
   const inputChannel=createInputChannel();let keyboardState='unavailable'
   const watchers = new Set()
   const publish = () => watchers.forEach(fn => fn())
@@ -30,7 +34,7 @@ export function createClient(React, CSS) {
   async function action(id,requestId) {
     try{
       const result=await store.command('interact',{id,requestId})
-      if(result.error)tell(({locked:'等级尚未解锁',points:'积分不足',cooldown:'正在冷却'})[result.error])
+      if(result.error)tell(({locked:'等级尚未解锁',points:'积分不足',cooldown:'正在冷却','game-active':'先完成正在进行的逗猫球游戏'})[result.error])
       else{reaction={mood:result.mood,until:Date.now()+3200};tell('互动成功，成长已保存到宿主')}
     }catch(error){tell('互动未保存：'+String(error.message||error));throw error}
   }
@@ -39,6 +43,8 @@ export function createClient(React, CSS) {
   function acceptSummary(next){
     const events=completionTracker.observe(next)
     if(events.length&&store.get().prefs.celebrations!==false){const event=events.at(-1);celebration={...event,title:events.length>1?events.length+' 项任务完成':event.title,xp:events.reduce((sum,e)=>sum+e.xp,0),points:events.reduce((sum,e)=>sum+e.points,0)}}
+    const profile=store.get()
+    idleCue=director.observe({mood:next.mood,enabled:profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
     live=next;publish()
   }
   function Celebration(){return store.get().prefs.celebrations!==false&&celebration?.until>Date.now()?h('div',{className:'ep-celebration',role:'status'},h('strong',null,'✦ 完成啦！'),h('span',null,celebration.title),h('small',null,'任务期间成长 +'+celebration.xp+' XP · +'+celebration.points+'✦')):null}
@@ -57,7 +63,7 @@ export function createClient(React, CSS) {
   }
   async function restoreBackup(file){
     if(!file)return
-    try{if(file.size>4*1024*1024)throw Error('备份超过 4MB');await store.command('restore',{backup:JSON.parse(await file.text())});tell('备份已合并，已有成长和皮肤不会减少')}
+    try{if(file.size>4*1024*1024)throw Error('备份超过 4MB');const result=await store.command('restore',{backup:JSON.parse(await file.text())});tell(result.settingsOnly?'旧备份已恢复显示偏好。完整成长恢复需要原宿主签名。':'已恢复并合并成长记录')}
     catch(error){tell('恢复失败：'+error.message)}
   }
   async function openTask(id){if(!live.tasks.some(task=>task.id===id)){tell('该任务已不在当前列表中');return}try{await hostContext.uiWorkspace.openSession(id)}catch(error){tell('打开任务失败：'+String(error.message||error))}}
@@ -80,7 +86,7 @@ export function createClient(React, CSS) {
     return h('aside', { className: 'ep-float', style: { left: pos.x, top: pos.y }, 'data-dock': p.dock, 'data-hidden': Boolean(p.dock && !hover && !drag), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
       h('button', {className:'ep-label ep-task-bubble',disabled:!selectTask(live.tasks),onClick:()=>openTask(selectTask(live.tasks).id)},selectTask(live.tasks)?.title || MOODS[mood][0]),
       h(Celebration),
-      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:p.companion,level:totals(p).level,onPet:()=>interactPet('pet') })),
+      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
       h('div', { className: 'ep-menu' }, h('button', { onClick: () => interactPet('feed') }, '喂食'), h('button', { onClick: () => interactPet('play') }, '玩耍'), h('button', { onClick: () => store.update(p => ({ ...p, visible: false })) }, '收起')))
   }
   const emptyList = { ids: [], phase: 'pending' }, emptyStatus = new Map()
@@ -97,7 +103,7 @@ export function createClient(React, CSS) {
         acceptSummary(next)
       }
       update(); const timer = setInterval(update, 1000)
-      return () => {clearInterval(timer);completionTracker.reset()}
+      return () => {clearInterval(timer);completionTracker.reset();director.reset()}
     }, [])
     React.useEffect(() => { const next=summarize(list, statuses, available, Date.now());void store.sync(next.snapshots).catch(()=>{});acceptSummary(next) }, [list, statuses, available])
     React.useEffect(()=>{
@@ -121,10 +127,11 @@ export function createClient(React, CSS) {
         pending = true; controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 1500)
         try {
           const p = store.get(), t = totals(p)
-          const response = await fetch('http://127.0.0.1:19437/sync', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + requestKey }, body: JSON.stringify({ skin: p.skin, mood: shownMood(), level: t.level, points: t.points, running: live.running, waiting: live.waiting, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,t.level),celebration:p.prefs.celebrations!==false&&celebration?.until>Date.now()?celebration:null, task:selectTask(live.tasks), ack }) })
+          const response = await fetch('http://127.0.0.1:19437/sync', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + requestKey }, body: JSON.stringify({ skin: p.skin, mood: shownMood(), level: t.level, points: t.points, running: live.running, waiting: live.waiting, prefs:p.prefs,companion:companionView(p,t.level),cue:idleCue,celebration:p.prefs.celebrations!==false&&celebration?.until>Date.now()?celebration:null, task:selectTask(live.tasks), ack }) })
           if (!response.ok) throw Error('pair')
           const body = await response.json()
           if (stopped || requestKey!==nativeKey) return
+          if(body.version!==version){nativeConnected=false;nativeKey='';keyboardState='unavailable';inputChannel.reset();nativeState='桌宠与插件版本不一致，请使用同版本完整包';return}
           nativeConnected=true;nativeState = '已连接 / Connected';if(notice==='自动连接中…'||notice==='正在启动…')notice=''
           for (const item of body.actions || []) if (!ack.includes(item.id)) { if(item.action==='open-task')await openTask(item.sessionId);else if(ACTIONS[item.action])await action(item.action,'desktop:'+item.id);ack.push(item.id) }
           ack = ack.slice(-100)
@@ -142,7 +149,7 @@ export function createClient(React, CSS) {
     const nameEditing=React.useRef(false)
     const [nameDraft,setNameDraft]=React.useState(p.names?.[p.skin]||'')
     React.useEffect(()=>{if(!nameEditing.current)setNameDraft(p.names?.[p.skin]||'')},[p.skin,p.names])
-    const [tab, setTab] = React.useState('skins'), [pair, setPair] = React.useState(''), [preview,setPreview]=React.useState(null),[search,setSearch]=React.useState(''),[onlyFavorite,setOnlyFavorite]=React.useState(false)
+    const [tab, setTab] = React.useState('life'), [pair, setPair] = React.useState(''), [preview,setPreview]=React.useState(null),[search,setSearch]=React.useState(''),[onlyFavorite,setOnlyFavorite]=React.useState(false)
     const [decorPreview,setDecorPreview]=React.useState(null)
     const care=companionView(p,t.level),stage=stageFor(t.level)
     const dressed={...care,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
@@ -151,8 +158,8 @@ export function createClient(React, CSS) {
     const button = (text, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, text)
     const label = m => MOODS[m]?.[0] || m
     return h('div', { className: 'ep-root' }, h('h1', null, '情绪宠物 · Pet companions'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
-      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
-        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, (p.names?.[skin.id] || skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
+      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
+        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name)||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
         h('div', { className: 'ep-bar', role: 'progressbar', 'aria-label': '成长经验 / XP', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(t.progress*100) }, h('i', { style: { width: `${t.progress*100}%` } })),
         h('div', { className: 'ep-row' }, h('span', null, t.xp + ' / ' + (t.next ?? 'MAX') + ' XP'), h('span', null, '✦ ' + t.points + ' 积分 / Points')),
         h('div',{className:'ep-row ep-bond'},h('span',{className:'ep-chip'},stage.name+' · '+PERSONALITIES.find(s=>s.id===care.personality).name),h('span',null,'♡ '+care.affection+' / 1000 · '+care.bond)),
@@ -161,8 +168,9 @@ export function createClient(React, CSS) {
         p.focusUntil > 0 && h('p', { className: 'ep-muted' }, '专注倒计时 ' + Math.ceil((p.focusUntil-Date.now())/60000) + ' 分钟'))),
       h('div', { className: 'ep-notice', role: 'status' }, !store.persisted() ? ('宿主成长存储尚未连接：'+store.error()) : notice || '成长规则：每 1000 Token +2 XP · 手工输入 +12 · 对话轮次 +8 · 工具调用 +2'),
       h('div', { className: 'ep-stats' }, ...[['Token',p.metrics.tokens],['手工输入 / Inputs',p.metrics.inputs],['对话轮次 / Turns',p.metrics.turns],['宠物互动 / Interactions',p.interactions]].map(([name,value]) => h('div', { key: name }, h('strong', null, (value || 0).toLocaleString()), name))),
-      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
+      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
       h('section', { className: 'ep-card', id: 'ep-content', role: 'tabpanel', 'aria-labelledby': 'ep-tab-'+tab },
+        tab==='life'&&h(LifePanel,{profile:p,tasks:status.tasks,command:async(action,payload)=>{const result=await store.command(action,payload);if(result.mood){reaction={mood:result.mood,until:Date.now()+3200};live={...live};publish()}return result}}),
         tab==='care'&&h('div',null,h('h2',null,'一起长大'),h('p',null,'等级让身体和动作成长；好感度来自日常互动，换毛色不会丢失陪伴关系。'),
           h('div',{className:'ep-stages'},...STAGES.map(s=>h('article',{key:s.id,className:'ep-stage','data-selected':s.id===stage.id},h('strong',null,s.name),h('p',null,'Lv.'+s.level),h('p',{className:'ep-muted'},s.id==='kitten'?'圆脑袋、小体型，解锁张望、舔爪和伸懒腰。':s.id==='junior'?'渐渐长大，新增整理毛发、趴窝和小扑玩。':'体型成熟，新增蜷身休息，保留所有成长动作。'),h('span',{className:'ep-chip'},s.id===stage.id?'当前阶段':t.level>=s.level?'已走过':'等待成长')))),
           h('h2',null,'♡ '+care.bond+' · '+care.affection+' / 1000'),
@@ -186,7 +194,7 @@ export function createClient(React, CSS) {
             button('3D 预览',()=>{setPreview(s.id);document.querySelector('.ep-root')?.scrollTo({top:0,behavior:'smooth'})}),
             button(p.skin===s.id?'使用中':p.owned.includes(s.id)?'换猫':`兑换 · ${s.price}✦`,async()=>{try{const result=await store.command('buy',{id:s.id});if(!result.error)setPreview(null);tell(result.error?'等级或积分不足':'换猫成功')}catch(error){tell('兑换未保存：'+error.message)}},{disabled:p.skin===s.id||t.level<s.level||(!p.owned.includes(s.id)&&t.points<s.price)}))))),
         tab === 'settings' && h('div',null,h('h2',null,'外观与互动'),
-          h('div',{className:'ep-row'},button('导出成长备份',()=>{void saveBackup()}),h('label',null,'恢复备份（合并进度）',h('input',{type:'file',accept:'.json,application/json',onChange:e=>{const file=e.target.files?.[0];e.target.value='';void restoreBackup(file)}}))),
+          h('div',{className:'ep-row'},button('导出成长备份',()=>{void saveBackup()}),h('label',null,'恢复备份（完整进度需原宿主验证）',h('input',{type:'file',accept:'.json,application/json',onChange:e=>{const file=e.target.files?.[0];e.target.value='';void restoreBackup(file)}}))),
           h('p',{className:'ep-muted'},'3D 渲染与自然闲置动作移植自 7paws；此处设置同时应用于 DSH 浮宠和配对的桌面伴侣。'),
           h('label',null,'当前猫咪昵称 ',h('input',{value:nameDraft,maxLength:24,placeholder:'给猫咪起个名字',onFocus:()=>{nameEditing.current=true},onChange:e=>setNameDraft(e.target.value),onBlur:()=>{nameEditing.current=false;const name=nameDraft,id=p.skin;void store.update(p=>({...p,names:{...p.names,[id]:name}}))},onKeyDown:e=>{if(e.key==='Enter')e.currentTarget.blur()}})),
           h('p',null,h('label',null,h('input',{type:'checkbox',checked:p.visible,onChange:e=>{const visible=e.target.checked;void store.update(p=>({...p,visible}))}}),' 在 DSH 窗口内显示浮宠')),

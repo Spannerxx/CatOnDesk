@@ -1,3 +1,4 @@
+import {newLife,normalizeLife} from './life.js'
 import { number } from './projection.js'
 import { SKINS, FEATURES, ACTIONS } from './catalog.js'
 import {normalizeCompanion,DECORATIONS,DECOR_SLOTS,PERSONALITIES} from './companion.js'
@@ -11,11 +12,12 @@ export function growth(xp) {
 }
 export const earnedXP = m => Math.floor(number(m.tokens) / 1000) * 2 + number(m.inputs) * 12 + number(m.turns) * 8 + number(m.calls) * 2
 export const earnedPoints = m => Math.floor(number(m.tokens) / 5000) + number(m.inputs) * 3 + number(m.turns) * 2 + Math.floor(number(m.calls) / 5)
-export function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion() } }
+export function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion(), life:newLife() } }
 export function normalizeProfile(v) {
   const p = newProfile()
   if (!v || typeof v !== 'object') return p
   for (const k of ['bonusXP','bonusPoints','spent','interactions','focusUntil']) p[k] = number(v[k])
+  p.life=normalizeLife(v.life)
   p.companion=normalizeCompanion(v.companion,p.interactions)
   for (const k of METRICS) p.metrics[k] = number(v.metrics?.[k])
   if (v.sessions && typeof v.sessions === 'object' && !Array.isArray(v.sessions)) p.sessions = Object.fromEntries(Object.entries(v.sessions).map(([id, m]) => [id, Object.fromEntries(METRICS.map(k => [k, number(m?.[k])]))]))

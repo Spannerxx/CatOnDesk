@@ -4,18 +4,21 @@ import {initialState,stateSchema,fold,viewOf} from './src/core/projection.js'
 import {normalizeProfile} from './src/core/progression.js'
 import {createLedger} from './src/host/ledger.js'
 import {createLauncher} from './src/host/launcher.js'
+import {createActivityReader,PET_PROJECTION_VERSION} from './src/host/activity.js'
+import {validBackupKey} from './src/host/backup.js'
+import {normalizeGame} from './src/core/life-game.js'
 import {remoteService} from './src/host/remote.js'
-export const inject=['sessionProjections','storageDomain','typertGateway']
+export const inject=['sessionProjections','sessions','storageDomain','typertGateway']
 export async function apply(ctx){
- const domain=await ctx.storageDomain.open({name:'emotion_pet_account',version:1,layout:'single',tables:{accounts:{valueSchema:{parse:value=>value?{profile:normalizeProfile(value.profile),migrated:value.migrated===true,receipts:Array.isArray(value.receipts)?value.receipts.slice(-256):[]}:null}}}})
+ const domain=await ctx.storageDomain.open({name:'emotion_pet_account',version:1,layout:'single',tables:{accounts:{valueSchema:{parse:value=>value?{profile:normalizeProfile(value.profile),migrated:value.migrated===true,receipts:Array.isArray(value.receipts)?value.receipts.slice(-256):[],backupKey:validBackupKey(value.backupKey)?value.backupKey:null,game:normalizeGame(value.game)}:null}}}})
  const ledger=createLedger(domain.table('accounts'))
  ctx.effect(()=>async()=>{await ledger.flush();await domain.close()},'emotion-pet: account storage')
  const desktop=createLauncher(join(process.env.DSH_HOME||join(homedir(),'.dsh'),'emotion-pet'))
- ctx.plugin(remoteService(ledger,desktop))
- const projection=await ctx.sessionProjections.register({key:'emotionPet',stateVersion:2,stateSchema,init:initialState,apply:fold,wire:{viewSchema:{parse:v=>v},view:viewOf,summary:true}})
+ ctx.plugin(remoteService(ledger,desktop,createActivityReader(ctx,ledger)))
+ const projection=await ctx.sessionProjections.register({key:'emotionPet',stateVersion:PET_PROJECTION_VERSION,stateSchema,init:initialState,apply:fold,wire:{viewSchema:{parse:v=>v},view:viewOf,summary:true}})
  ctx.on('session/event',(session,event)=>{
   if(!['user/message','assistant/message','assistant/attempt','tool/call','turn/end'].includes(event.type))return
   const state=projection.stateOf(session)
-  if(state)void ledger.call('sync',{snapshots:[[session.id,viewOf(state)]]}).catch(error=>ctx.logger.warn('emotion-pet: account update failed: %s',String(error)))
+  if(state)void ledger.call('sync',{snapshots:[[session.id,viewOf(state)]],liveTurn:event.type==='turn/end'&&state.seq===event.seq?event.data?.reason?.kind:null}).catch(error=>ctx.logger.warn('emotion-pet: account update failed: %s',String(error)))
  })
 }

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {placeOnDisplay} from './displays.js'
 /** Packaged-app diagnostic; runs only with --self-test and never records input or pairing keys. */
-export async function runNativeSelfTest({win,screen,token,reportPath,trayImages=[]}){
- const report={platform:process.platform,architecture:process.arch,checks:[],displays:screen.getAllDisplays().length,passed:false}
+export async function runNativeSelfTest({win,screen,port,version,token,reportPath,trayImages=[]}){
+ const report={platform:process.platform,architecture:process.arch,version,checks:[],displays:screen.getAllDisplays().length,passed:false}
  const check=(name,condition)=>{report.checks.push({name,passed:Boolean(condition)});assert.ok(condition,name)}
  try{
   check('independent-system-window',win.getParentWindow()===null)
@@ -17,8 +17,11 @@ export async function runNativeSelfTest({win,screen,token,reportPath,trayImages=
    check(name+'-transparent-silhouette',alpha.some(a=>a===0)&&alpha.some(a=>a>0))
   }
   const headers={Authorization:'Bearer '+token}
+  const origin='http://127.0.0.1:'+port
+  const health=await fetch(origin+'/health',{headers,signal:AbortSignal.timeout(3000)})
+  check('authenticated-health-reports-build-version',health.ok&&(await health.json()).version===version)
   win.hide()
-  const response=await fetch('http://127.0.0.1:19437/show',{method:'POST',headers,signal:AbortSignal.timeout(3000)})
+  const response=await fetch(origin+'/show',{method:'POST',headers,signal:AbortSignal.timeout(3000)})
   check('authenticated-show-restores-window',response.ok&&win.isVisible())
   const original=win.getBounds()
   for(const display of screen.getAllDisplays()){

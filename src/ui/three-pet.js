@@ -1,3 +1,4 @@
+import {normalizeHabits,normalizeHomeItems,normalizeAppearance,normalizeGiftNotice} from '../core/life.js'
 import { create3DRenderer } from './renderer-runtime.js'
 import {normalizeCompanion,stageFor,behaviorProfile} from '../core/companion.js'
 export const COAT_MAP = { mint:'siamese',fox:'orange',bunny:'white',panda:'tuxedo',robot:'blue',dragon:'cream',penguin:'silver',jelly:'calico',slime:'gray-white',phoenix:'black' }
@@ -22,7 +23,7 @@ export function bindPageKeyboard(onKeys, target = window, page = document) {
 export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   const api = factory(host,{ coat:COAT_MAP[initial.skin] || 'siamese', idleActions:true, pixelRatio:Math.min(devicePixelRatio || 1,1.5),onError })
   if (!api) throw new Error('WebGL unavailable')
-  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey=''
+  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey='',appearanceKey='',cueKey=''
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let heldKeys = new Set(),lastLocalInput=-Infinity
   api.setOptions({followKeys:true,showKeyLabels:false})
@@ -37,11 +38,22 @@ export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   },380)
   function update(value) {
     mood = value.mood || 'idle'; prefs = value.prefs || {}
-    const companion=normalizeCompanion(value.companion),stage=stageFor(value.level||1)
+    const companion={...normalizeCompanion(value.companion),habits:normalizeHabits(value.companion?.habits),homeItems:normalizeHomeItems(value.companion?.homeItems),giftNotice:normalizeGiftNotice(value.companion?.giftNotice)}
+    const stage=stageFor(value.level||1)
     const nextCompanionKey=JSON.stringify([companion,stage.id])
     if(nextCompanionKey!==companionKey){companionKey=nextCompanionKey;api.setCompanion?.({...companion,scale:stage.scale,head:stage.head,behavior:behaviorProfile({...companion,stage:stage.id})})}
     if(value.skin !== currentSkin) { currentSkin=value.skin; api.switchCoat(COAT_MAP[value.skin] || 'siamese') }
+    const appearance=normalizeAppearance(value.companion?.appearance)
+    const key=JSON.stringify([currentSkin,appearance])
+    if(key!==appearanceKey){
+      appearanceKey=key
+      api.setAppearance?.({base:COAT_MAP[currentSkin]||'siamese',colors:appearance?.baseSkin===currentSkin?appearance.colors:{}})
+    }
     api.setTaskMood(mood)
+    if(value.cue?.id!==cueKey){
+      cueKey=value.cue?.id||''
+      if(value.cue?.until>Date.now()&&!reduced.matches&&prefs.idle!==false)api.performIdle?.(value.cue.action)
+    }
     const operational=['coding','thinking','waiting','error','loading'].includes(mood)
     const nextKey=JSON.stringify([prefs,operational])
     if(nextKey === optionsKey) return
@@ -54,14 +66,14 @@ export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   return { update, typingPulse,pointerInput, headAt:(x,y)=>api.headSideAt(x,y), releasePet:()=>api.releasePet(), dispose() { disposed=true;clearInterval(timer);unbind();unsubscribe();api.destroy() } }
 }
 export function createThreeArt(React,h,Fallback) {
-  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource}) {
+  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue}) {
     const host=React.useRef(null),control=React.useRef(null),headPress=React.useRef(false),[failed,setFailed]=React.useState(false)
-    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource}
+    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource,cue});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource,cue}
     React.useEffect(()=>{
       try { control.current=mount3DPet(host.current,latest.current,()=>setFailed(true)) } catch {setFailed(true)}
       return ()=>{control.current?.dispose();control.current=null}
     },[])
-    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level])
+    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level,cue])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
     if(failed)return h(Fallback,{skin,mood,size})
