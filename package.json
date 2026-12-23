@@ -1,0 +1,60 @@
+{
+  "name": "@local/emotion-pet",
+  "version": "2.2.1",
+  "private": true,
+  "peerDependencies": {
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1"
+  },
+  "description": "Animated companions with token-driven growth, a skin shop and desktop task awareness.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "src",
+    "desktop",
+    "docs",
+    "scripts",
+    "vendor",
+    "THIRD_PARTY.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/vendor.mjs && node scripts/build.mjs",
+    "test": "node scripts/test.mjs",
+    "check": "node scripts/check.mjs",
+    "desktop:package": "node scripts/vendor.mjs && node scripts/build-native.mjs && node scripts/package-desktop.mjs",
+    "desktop:native": "node scripts/build-native.mjs",
+    "verify:platform": "node scripts/verify-platform.mjs",
+    "release": "node scripts/vendor.mjs && node scripts/build.mjs && node scripts/build-native.mjs && node scripts/package-desktop.mjs && node scripts/release.mjs"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "emotion-pet-desktop",
+  "version": "2.2.1",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "39.8.10"
+  }
+}

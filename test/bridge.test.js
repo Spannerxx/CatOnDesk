@@ -1,0 +1,55 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createBridge } from '../desktop/bridge.js'
+test('authenticated show restores the native window and unauthenticated callers cannot reveal it',async()=>{
+ let shown=0
+ const bridge=createBridge(()=>{},0,{show:()=>shown++}),port=await bridge.listen(),url=`http://127.0.0.1:${port}/show`
+ try{
+  assert.equal((await fetch(url,{method:'POST'})).status,401);assert.equal(shown,0)
+  assert.equal((await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+bridge.token}})).status,204);assert.equal(shown,1)
+ }finally{await bridge.close()}
+})
+test('native bridge authenticates, validates and acknowledges queued actions', async () => {
+  let snapshot
+  const bridge = createBridge(v => {snapshot=v},0)
+  const port = await bridge.listen(), url = `http://127.0.0.1:${port}/sync`
+  const headers = { Authorization:'Bearer '+bridge.token, 'Content-Type':'application/json' }
+  const body = {skin:'mint',mood:'coding',level:2,ack:[]}
+  try {
+    assert.equal((await fetch(url,{method:'POST',body:JSON.stringify(body)})).status,401)
+    assert.equal((await fetch(url,{method:'POST',headers,body:'{"skin":"bad"}'})).status,400)
+    bridge.queue('pet'); bridge.queue('exec')
+    let response = await fetch(url,{method:'POST',headers,body:JSON.stringify(body)})
+    const data = await response.json()
+    assert.equal(snapshot.mood,'coding'); assert.equal(data.actions.length,1)
+    response = await fetch(url,{method:'POST',headers,body:JSON.stringify({...body,ack:[data.actions[0].id]})})
+    assert.deepEqual((await response.json()).actions,[])
+    assert.equal((await fetch(url,{method:'GET',headers})).status,404)
+  } finally { await bridge.close() }
+})
+
+test('HTTP bridge rejects malformed/oversized bodies and bounds display preferences',async()=>{
+ const bridge=createBridge(()=>{},0),port=await bridge.listen()
+ const headers={Authorization:'Bearer '+bridge.token,'Content-Type':'application/json'},url=`http://127.0.0.1:${port}/sync`
+ try{
+  for(const body of ['null','{bad JSON',JSON.stringify({skin:'mint',mood:'unknown',level:1})])assert.equal((await fetch(url,{method:'POST',headers,body})).status,400)
+  assert.equal((await fetch(url,{method:'POST',headers,body:'x'.repeat(18000)})).status,413)
+  assert.equal((await fetch(url,{method:'OPTIONS'})).status,204)
+ }finally{await bridge.close()}
+})
+
+test('native task bubble round-trip queues the exact task identity and supports authenticated health checks',async()=>{
+ let snapshot
+ const bridge=createBridge(v=>{snapshot=v},0),port=await bridge.listen(),url=`http://127.0.0.1:${port}`
+ const headers={Authorization:'Bearer '+bridge.token,'Content-Type':'application/json'}
+ try{
+  assert.equal((await fetch(url+'/health')).status,401)
+  const health=await fetch(url+'/health',{headers});assert.equal((await health.json()).pid,process.pid)
+  const task={id:'session-1',title:'检查电机模型',mood:'waiting'}
+  await fetch(url+'/sync',{method:'POST',headers,body:JSON.stringify({skin:'mint',mood:'waiting',level:1,task})})
+  assert.equal(snapshot.task.title,task.title);bridge.queue('open-task')
+  const response=await fetch(url+'/sync',{method:'POST',headers,body:JSON.stringify({skin:'mint',mood:'waiting',level:1,task})})
+  const action=(await response.json()).actions[0]
+  assert.equal(action.action,'open-task');assert.equal(action.sessionId,'session-1')
+ }finally{await bridge.close()}
+})

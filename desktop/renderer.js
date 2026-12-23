@@ -1,0 +1,66 @@
+import { mount3DPet } from '../src/ui/three-pet.js'
+import { createArt } from '../src/ui/art.js'
+import { SKINS } from '../src/core/catalog.js'
+import { MOODS } from '../src/core/status.js'
+import {stageFor} from '../src/core/companion.js'
+import {INPUT_LABELS} from '../src/ui/input-channel.js'
+// Tiny trusted SVG DOM adapter: shared vector rigs without a browser framework dependency.
+function svgElement(tag, props, ...children) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg',tag)
+  for (const [key,value] of Object.entries(props || {})) {
+    if (key === 'key') continue
+    if (key === 'style') Object.assign(node.style,value)
+    else node.setAttribute(({ className: 'class', strokeWidth: 'stroke-width', strokeLinecap: 'stroke-linecap', textAnchor: 'text-anchor', fontSize: 'font-size', fontWeight: 'font-weight', stopColor: 'stop-color', stopOpacity: 'stop-opacity', strokeOpacity: 'stroke-opacity', clipPath: 'clip-path' })[key] || key,String(value))
+  }
+  for (const child of children.flat(Infinity)) if (child !== null && child !== undefined && child !== false) node.append(child instanceof Node ? child : document.createTextNode(String(child)))
+  return node
+}
+const Art = createArt(svgElement), api = window.petDesktop
+let control=null, rendererFailed=false
+function updateCat(skin,mood,prefs,companion,level) {
+ const host=document.getElementById('pet');host.classList.add('ep-three');
+ if(!rendererFailed) {try {if(!control)control=mount3DPet(host,{skin:skin.id,mood,prefs,companion,level},()=>{rendererFailed=true;control?.dispose();control=null;previousAppearance=''});else control.update({skin:skin.id,mood,prefs,companion,level});return}catch{rendererFailed=true}}
+ const appearance=skin.id+':'+mood;if(appearance!==previousAppearance){host.replaceChildren(Art({skin,mood,size:202}));previousAppearance=appearance}
+}
+let previousAppearance = ''
+let celebrationTimer=null,celebrationId=null
+function draw(value) {
+  const skin = SKINS.find(s => s.id === value?.skin) || SKINS[0], mood = Object.hasOwn(MOODS,value?.mood) ? value.mood : 'offline'
+  updateCat(skin,mood,value?.prefs,value?.companion,value?.level)
+  document.getElementById('status').textContent = MOODS[mood][0] + ' · '+stageFor(value?.level||1).name+' · Lv.' + (value?.level || 1)
+  const celebration=value?.prefs?.celebrations!==false&&value?.celebration?.until>Date.now()?value.celebration:null
+  const banner=document.getElementById('celebration')
+  if(!celebration){clearTimeout(celebrationTimer);banner.hidden=true;celebrationId=null}
+  else if(celebration.id!==celebrationId){clearTimeout(celebrationTimer);celebrationId=celebration.id;banner.textContent='✦ 完成啦！ '+celebration.title+' · +'+celebration.xp+' XP / +'+celebration.points+'✦';banner.hidden=false;celebrationTimer=setTimeout(()=>{banner.hidden=true},celebration.until-Date.now())}
+  const bubble=document.getElementById('task-bubble');bubble.hidden=!value?.task;bubble.textContent=value?.task?MOODS[value.task.mood][0]+' · '+value.task.title:''
+  document.body.dataset.paired = value?.at ? 'true' : 'false'
+}
+const initial = await api.init()
+document.getElementById('code').textContent = initial.token
+draw(initial.snapshot)
+api.onSnapshot(draw)
+api.onTyping(()=>control?.typingPulse())
+api.onPointer(value=>control?.pointerInput(value))
+function showInputStatus(value){document.getElementById('input-status').textContent='键盘联动：'+(INPUT_LABELS[value?.status]||'未连接')+' · 点击连接'}
+showInputStatus(initial.input)
+api.onInputStatus(showInputStatus)
+document.getElementById('input-status').addEventListener('click',()=>{void api.configureInput(true).then(showInputStatus)})
+api.onDock(edge => {if(edge)document.body.dataset.dock=edge;else delete document.body.dataset.dock})
+document.body.addEventListener('mouseenter', () => { api.expand(); delete document.body.dataset.dock })
+for (const button of document.querySelectorAll('[data-action]')) button.addEventListener('click', () => api.action(button.dataset.action))
+document.getElementById('pair').addEventListener('click', () => api.copy())
+document.getElementById('close').addEventListener('click', () => api.close())
+// Head raycast pets; body pointer movement drags the native window.
+let pointer = null
+const pet=document.getElementById('pet')
+pet.addEventListener('pointerdown',e=>{if(e.button!==0)return;const head=Boolean(control?.headAt(e.clientX,e.clientY));pointer={head};pet.setPointerCapture(e.pointerId);if(!head)api.drag('begin')})
+pet.addEventListener('pointermove',()=>{if(pointer&&!pointer.head)api.drag('move')})
+function release(){if(!pointer)return;if(pointer.head){control?.releasePet();api.action('pet')}else api.drag('end');pointer=null}
+pet.addEventListener('pointerup',release);pet.addEventListener('pointercancel',()=>{control?.releasePet();api.drag('end');pointer=null})
+window.addEventListener('beforeunload',()=>{clearTimeout(celebrationTimer);control?.dispose()})
+
+window.addEventListener('blur',()=>{control?.releasePet();api.drag('end');pointer=null})
+
+pet.addEventListener('lostpointercapture',()=>{if(pointer){control?.releasePet();api.drag('end');pointer=null}})
+
+document.getElementById('task-bubble').addEventListener('click',()=>api.openTask())
