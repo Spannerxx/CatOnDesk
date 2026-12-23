@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen, clipboard, Tray, Menu, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, clipboard, Tray, Menu, nativeImage, nativeTheme, shell } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { createBridge } from './bridge.js'
 import {mkdir,writeFile,rename,readFile,unlink} from 'node:fs/promises'
@@ -9,6 +9,7 @@ import {dragBounds,fitBounds,docking,placeOnDisplay,displayChoices} from './disp
 import {createGlobalInput} from './global-input.js'
 import {createInputState} from './input-state.js'
 import {configureGlobalWindow} from './window-policy.js'
+import {createTrayImage} from './tray-image.js'
 import {runNativeSelfTest} from './self-test.js'
 const selfTest=process.argv.includes('--self-test')
 let win, bridge, snapshot = null, dock = null, expanded = null, timer, staleTimer, dragTimer, pointerTimer,tray
@@ -87,9 +88,9 @@ else {
       if(tray)refreshTray()
     }
     app.on('before-quit',()=>input.stop())
-    const image=nativeImage.createFromPath(fileURLToPath(new URL('./tray-icon.png',import.meta.url)))
-    if(process.platform==='darwin')image.setTemplateImage(true)
+    const image=createTrayImage(nativeImage,process.platform,nativeTheme.shouldUseDarkColorsForSystemIntegratedUI)
     tray=new Tray(image)
+    nativeTheme.on('updated',()=>{if(tray&&!tray.isDestroyed())tray.setImage(createTrayImage(nativeImage,process.platform,nativeTheme.shouldUseDarkColorsForSystemIntegratedUI))})
     tray.setToolTip('Emotion Pet · 桌面宠物')
     function moveToDisplay(id){
       const display=screen.getAllDisplays().find(d=>d.id===id)
@@ -123,7 +124,7 @@ else {
       await rename(temp,path)
     }
     if(selfTest){
-      try{await runNativeSelfTest({win,screen,token:bridge.token,reportPath:process.env.EMOTION_PET_SELF_TEST_REPORT});app.quit()}
+      try{await runNativeSelfTest({win,screen,token:bridge.token,reportPath:process.env.EMOTION_PET_SELF_TEST_REPORT,trayImages:[{name:'tray-mac-template',image:createTrayImage(nativeImage,'darwin')},{name:'tray-windows-light',image:createTrayImage(nativeImage,'win32',false)},{name:'tray-windows-dark',image:createTrayImage(nativeImage,'win32',true)}]});app.quit()}
       catch(error){console.error('Desktop self-test failed:',error.message);app.exit(1)}
     }
   }).catch(error=>{console.error('Emotion Pet startup failed:',error?.message||error);app.quit()})

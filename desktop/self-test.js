@@ -2,13 +2,20 @@ import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {placeOnDisplay} from './displays.js'
 /** Packaged-app diagnostic; runs only with --self-test and never records input or pairing keys. */
-export async function runNativeSelfTest({win,screen,token,reportPath}){
+export async function runNativeSelfTest({win,screen,token,reportPath,trayImages=[]}){
  const report={platform:process.platform,architecture:process.arch,checks:[],displays:screen.getAllDisplays().length,passed:false}
  const check=(name,condition)=>{report.checks.push({name,passed:Boolean(condition)});assert.ok(condition,name)}
  try{
   check('independent-system-window',win.getParentWindow()===null)
   check('native-window-visible',win.isVisible())
   check('renderer-loaded',!win.webContents.isLoading())
+  for(const {name,image} of trayImages){
+   check(name+'-loaded',!image.isEmpty())
+   check(name+'-high-dpi',image.getScaleFactors().includes(2))
+   const bitmap=image.toBitmap(),alpha=[]
+   for(let offset=3;offset<bitmap.length;offset+=4)alpha.push(bitmap[offset])
+   check(name+'-transparent-silhouette',alpha.some(a=>a===0)&&alpha.some(a=>a>0))
+  }
   const headers={Authorization:'Bearer '+token}
   win.hide()
   const response=await fetch('http://127.0.0.1:19437/show',{method:'POST',headers,signal:AbortSignal.timeout(3000)})

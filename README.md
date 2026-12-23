@@ -1,4 +1,4 @@
-# Emotion Pet 2.2.2 · 情绪宠物
+# Emotion Pet 2.2.3 · 情绪宠物
 
 DSH 成长型 3D 桌宠，基于 MIT 许可的 7paws 渲染器重构，支持十款毛色、任务联动、跨屏拖动、等级积分、皮肤兑换和宿主统一存档。
 
@@ -68,4 +68,4 @@ node scripts/preview.mjs
 
 `docs/preview.html` 是不接入真实账本的独立动画预览；完整管理面板需要 DSH 的 Remote、storageDomain、uiWorkspace 等服务。
 
-详见 `docs/FUNCTION_CHECK_2_2.md` 的逐项检查与验收边界，`docs/DESIGN.md` 的架构，`THIRD_PARTY.md` 的源码来源和许可证。
+详见 `docs/REVIEW_2_2_3.md` 与 `docs/FUNCTION_CHECK_2_2.md` 的逐项检查与验收边界，`docs/DESIGN.md` 的架构，`THIRD_PARTY.md` 的源码来源和许可证。
