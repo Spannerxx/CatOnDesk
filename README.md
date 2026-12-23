@@ -64,7 +64,7 @@ npm run check
 node scripts/preview.mjs
 ```
 
-`check` 重新生成运行时、客户端及单文件预览，检查全部 JS 语法，并运行所有回归测试。当前 65 项测试通过。编辑 `src/` 后需要重新构建；编辑原生代码后重新启动桌宠，若使用开发版 app 则重新打包。
+`check` 重新生成运行时、客户端及单文件预览，检查全部 JS 语法，并运行所有回归测试。当前 66 项测试通过。编辑 `src/` 后需要重新构建；编辑原生代码后重新启动桌宠，若使用开发版 app 则重新打包。
 
 `docs/preview.html` 是不接入真实账本的独立动画预览；完整管理面板需要 DSH 的 Remote、storageDomain、uiWorkspace 等服务。
 
