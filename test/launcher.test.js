@@ -24,7 +24,7 @@ test('stale pairing metadata never counts as a running companion',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'emotion-stale-'))
  await writeFile(join(directory,'companion.json'),JSON.stringify({token:'b'.repeat(48),pid:100}))
  let spawned=false
- const launcher=createLauncher(directory,{access:async()=>{throw Error('no packaged app')},executable:()=>{spawned=true;throw Error('missing runtime')},fetch:async()=>({ok:false}),wait:async()=>{}})
+ const launcher=createLauncher(directory,{platform:'darwin',access:async()=>{throw Error('no packaged app')},executable:()=>{spawned=true;throw Error('missing runtime')},fetch:async()=>({ok:false}),wait:async()=>{}})
  await assert.rejects(launcher.launch(),/依赖尚未安装/);assert.equal(spawned,true)
 })
 test('Windows missing runtime explains the complete package layout instead of claiming a global window is running',async()=>{
