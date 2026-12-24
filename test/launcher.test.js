@@ -31,14 +31,14 @@ test('stale pairing metadata never counts as a running companion',async()=>{
 test('Windows missing runtime explains the complete package layout instead of claiming a global window is running',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'emotion-missing-win-'))
  const launcher=createLauncher(directory,{platform:'win32',access:async()=>{throw Error('missing')},executable:()=>{throw Error('missing')}})
- await assert.rejects(launcher.launch(),/Windows.*EmotionPet-win/)
+ await assert.rejects(launcher.launch(),/Windows.*CatOnDesk-win/)
 })
 for(const platform of ['darwin','win32'])test(platform+' packaged launch works without development Electron dependencies',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'emotion-packaged-'));const token='c'.repeat(48),pid=321
  let launched=false
  const launcher=createLauncher(directory,{platform,access:async()=>{},executable:()=>{throw Error('must not load dev dependencies')},wait:async()=>{},fetch:async()=>({ok:true,json:async()=>({pid,version})}),spawn(program,args,options){
   launched=true;assert.equal(options.windowsHide,true);assert.equal(args.includes('--args'),false)
-  if(platform==='win32'){assert.ok(program.endsWith('EmotionPet.exe'));assert.deepEqual(args,[])}
+  if(platform==='win32'){assert.ok(program.endsWith('CatOnDesk.exe'));assert.deepEqual(args,[])}
   writeFileSync(join(directory,'companion.json'),JSON.stringify({token,pid}))
   const child=new EventEmitter();child.stderr=new EventEmitter();child.unref=()=>{};child.exitCode=null;return child
  }})

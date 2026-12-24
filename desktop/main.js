@@ -13,7 +13,7 @@ import {createTrayImage} from './tray-image.js'
 import {runNativeSelfTest} from './self-test.js'
 const selfTest=process.argv.includes('--self-test')
 let win, bridge, snapshot = null, dock = null, expanded = null, timer, staleTimer, dragTimer, pointerTimer,tray
-app.setName('Emotion Pet')
+app.setName('CatOnDesk')
 if(!process.env.EMOTION_PET_METADATA)process.env.EMOTION_PET_METADATA=join(process.env.DSH_HOME||join(homedir(),'.dsh'),'emotion-pet','companion.json')
 if(process.env.EMOTION_PET_METADATA){const directory=join(dirname(process.env.EMOTION_PET_METADATA),'desktop-runtime');mkdirSync(directory,{recursive:true,mode:0o700});app.setPath('userData',directory);app.setPath('sessionData',directory)}
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -91,7 +91,7 @@ else {
     const image=createTrayImage(nativeImage,process.platform,nativeTheme.shouldUseDarkColorsForSystemIntegratedUI)
     tray=new Tray(image)
     nativeTheme.on('updated',()=>{if(tray&&!tray.isDestroyed())tray.setImage(createTrayImage(nativeImage,process.platform,nativeTheme.shouldUseDarkColorsForSystemIntegratedUI))})
-    tray.setToolTip('Emotion Pet · 桌面宠物')
+    tray.setToolTip('CatOnDesk')
     function moveToDisplay(id){
       const display=screen.getAllDisplays().find(d=>d.id===id)
       if(!display)return
@@ -111,7 +111,7 @@ else {
       {label:'键盘响应：'+inputLabels[inputStatus],enabled:false},
       {label:'重新连接键盘响应',enabled:inputEnabled,click:()=>input.start(true)},
       ...(process.platform==='darwin'?[{label:'打开输入监控权限设置',click:()=>{void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent').catch(()=>{})}}]:[]),
-      {type:'separator'},{label:'退出桌宠',click:()=>app.quit()},
+      {type:'separator'},{label:'退出 CatOnDesk',click:()=>app.quit()},
     ]))}
     refreshTray()
     if(inputEnabled&&['darwin','win32'].includes(process.platform))input.start()
@@ -127,7 +127,7 @@ else {
       try{await runNativeSelfTest({win,screen,port,version:app.getVersion(),token:bridge.token,reportPath:process.env.EMOTION_PET_SELF_TEST_REPORT,trayImages:[{name:'tray-mac-template',image:createTrayImage(nativeImage,'darwin')},{name:'tray-windows-light',image:createTrayImage(nativeImage,'win32',false)},{name:'tray-windows-dark',image:createTrayImage(nativeImage,'win32',true)}]});app.quit()}
       catch(error){console.error('Desktop self-test failed:',error.message);app.exit(1)}
     }
-  }).catch(error=>{console.error('Emotion Pet startup failed:',error?.message||error);app.exit(1)})
+  }).catch(error=>{console.error('CatOnDesk startup failed:',error?.message||error);app.exit(1)})
   app.on('window-all-closed', () => app.quit())
   app.on('before-quit', () => { clearTimeout(timer); clearInterval(pointerTimer);clearInterval(dragTimer); clearInterval(staleTimer);tray?.destroy(); bridge?.close();if(process.env.EMOTION_PET_METADATA)void readFile(process.env.EMOTION_PET_METADATA,'utf8').then(v=>{if(JSON.parse(v).pid===process.pid)return unlink(process.env.EMOTION_PET_METADATA)}).catch(()=>{}) })
 }

@@ -58,7 +58,7 @@ export function createClient(React, CSS, version, catIcon) {
     catch(error){tell('键盘连接失败：'+error.message)}
   }
   async function saveBackup(){
-    try{const backup=await transport('backup',{});const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='emotion-pet-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);tell('成长备份已导出')}
+    try{const backup=await transport('backup',{});const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='CatOnDesk-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);tell('成长备份已导出')}
     catch(error){tell('备份失败：'+error.message)}
   }
   async function restoreBackup(file){
@@ -157,7 +157,7 @@ export function createClient(React, CSS, version, catIcon) {
     const setPref=(id,value)=>store.update(p=>({...p,prefs:{...p.prefs,[id]:value}}))
     const button = (text, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, text)
     const label = m => MOODS[m]?.[0] || m
-    return h('div', { className: 'ep-root' }, h('h1', null, '情绪宠物 · Pet companions'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
+    return h('div', { className: 'ep-root' }, h('h1', null, 'CatOnDesk'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
       h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
         h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name)||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
         h('div', { className: 'ep-bar', role: 'progressbar', 'aria-label': '成长经验 / XP', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(t.progress*100) }, h('i', { style: { width: `${t.progress*100}%` } })),
@@ -220,7 +220,7 @@ export function createClient(React, CSS, version, catIcon) {
     await store.start().catch(()=>{})
     if(store.get().prefs.autoDesktop)void launchDesktop()
     ctx.effect(() => () => {inputChannel.dispose();store.dispose()}, 'emotion-pet: cleanup')
-    ctx.effect(() => ctx.locale.register('emotion-pet', { zh: { 'panel.title': '情绪宠物' }, en: { 'panel.title': 'Emotion pet' } }), 'emotion-pet: locale')
+    ctx.effect(() => ctx.locale.register('emotion-pet', { zh: { 'panel.title': 'CatOnDesk' }, en: { 'panel.title': 'CatOnDesk' } }), 'emotion-pet: locale')
     const t = ctx.locale.bind('emotion-pet')
     ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'emotion-pet', locale: 'emotion-pet' }, Panel))
     ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'emotion-pet', order: 30, locale: 'emotion-pet', label: () => t('panel.title') }, Icon))

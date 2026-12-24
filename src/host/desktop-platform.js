@@ -9,8 +9,8 @@ export function desktopEnvironment(source,metadata,platform){
 export function packagedDesktop(root,platform,external=false){
   const {join}=pathsFor(platform)
   const directory=external?join(root,'..','..'):join(root,'dist')
-  if(platform==='darwin'){const bundle=join(directory,'EmotionPet.app');return {program:'/usr/bin/open',bundle,executable:join(bundle,'Contents','MacOS','Electron')}}
-  if(platform==='win32'){const executable=join(directory,'EmotionPet-win','EmotionPet.exe');return {program:executable,executable}}
+  if(platform==='darwin'){const bundle=join(directory,'CatOnDesk.app');return {program:'/usr/bin/open',bundle,executable:join(bundle,'Contents','MacOS','Electron')}}
+  if(platform==='win32'){const executable=join(directory,'CatOnDesk-win','CatOnDesk.exe');return {program:executable,executable}}
   throw Error('桌面伴侣目前支持 macOS 和 Windows')
 }
 export function desktopCommand({root,platform,packaged,executable,metadata,directory,layout=packagedDesktop(root,platform)}){

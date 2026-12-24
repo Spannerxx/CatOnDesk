@@ -1,6 +1,6 @@
 {
   "name": "@local/emotion-pet",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "private": true,
   "peerDependencies": {
     "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1"

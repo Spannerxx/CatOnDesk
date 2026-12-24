@@ -11,7 +11,7 @@ try{
   report.steps.push({name,passed:result.status===0})
   if(result.status!==0)throw Error(name+': '+(result.error?.message||'exit '+result.status))
  }
- const executable=process.platform==='win32'?join(root,'desktop/dist/EmotionPet-win/resources/app/desktop/native/bin/keyboard-monitor.exe'):join(root,'desktop/dist/EmotionPet.app/Contents/Resources/app/desktop/native/bin/keyboard-monitor')
+ const executable=process.platform==='win32'?join(root,'desktop/dist/CatOnDesk-win/resources/app/desktop/native/bin/keyboard-monitor.exe'):join(root,'desktop/dist/CatOnDesk.app/Contents/Resources/app/desktop/native/bin/keyboard-monitor')
  report.nativeInput=await new Promise(resolve=>{
   let finished=false,timer
   const finish=value=>{if(finished)return;finished=true;clearTimeout(timer);monitor.stop();resolve(value)}

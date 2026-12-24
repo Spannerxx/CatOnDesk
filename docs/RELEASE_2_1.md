@@ -1,4 +1,4 @@
-# Emotion Pet 2.1 实现和测试记录
+# CatOnDesk 2.1 实现和测试记录
 
 ## 本轮实现
 

@@ -1,16 +1,18 @@
-# Emotion Pet 2.3.0 · 情绪宠物
+# CatOnDesk 2.3.1
 
 DSH 成长型 3D 桌宠，基于 MIT 许可的 7paws 渲染器重构，支持十款毛色、任务联动、跨屏拖动、等级积分、皮肤兑换和宿主统一存档。
 
 ## 使用
 
-1. 在 DSH 插件页加载本目录；升级后重载宿主插件和客户端。
-2. 点击侧边栏猫脸进入管理面板。“桌面伴侣”页提供“一键启动并连接桌宠”。完整 Mac 发行包已附带同级的 `EmotionPet.app`，无需安装 Node.js；Windows 使用同版本完整包。
+1. 在 DSH 插件页加载发行包中的 `CatOnDesk` 目录；升级后在 DS Bot 设置 → 插件中批准新版，并重载宿主插件和客户端。
+2. 点击侧边栏 CatOnDesk进入管理面板。“桌面伴侣”页提供“一键启动并连接桌宠”。完整 Mac 发行包已附带同级的 `CatOnDesk.app`，无需安装 Node.js；Windows 使用同版本完整包。
 3. 首次换用新桌宠前退出旧版手工运行的伴侣，避免端口 19437 被占用。也可以双击开发版应用启动，再在 DSH 点击连接按钮自动配对，无需复制配对码。
 4. 配对后，审批、完成、错误或运行任务会出现在宠物气泡中；点击气泡打开对应 DSH 会话。任务列表也支持点击打开，不会代替你提交审批。
 5. 在“外观与互动”中设置昵称、收藏、键盘布局、显隐、透明度、置顶/穿透和自动启动；支持导出 JSON 备份、合并恢复。
 
 宿主账本统一管理经验、积分、皮肤、冷却和偏好；多个窗口串行结算，网络重试通过操作 ID 去重。首次连接迁移当前浏览器的旧显示偏好，进度统一保存到宿主。原宿主签名的完整备份支持合并已有成长、皮肤和消费记录。
+
+2.3.1 将可见品牌名统一为 CatOnDesk。内部插件标识 `@local/emotion-pet`、备份格式、宿主存储及桌面应用标识保持兼容，升级不重置成长记录。
 
 ## 陪伴养成
 
@@ -30,9 +32,9 @@ DSH 成长型 3D 桌宠，基于 MIT 许可的 7paws 渲染器重构，支持十
 
 ## Mac 与 Windows 完整包
 
-两端加载同一套 DSH 插件源码，共用进度、皮肤、陪伴和任务逻辑。配套桌宠分别提供 `EmotionPet.app` 和 `EmotionPet-win`，负责各系统的浮窗和全局输入。同一次 CI 运行会分别构建和验证两端产物，插件和配套桌宠的版本必须一致。升级前请退出托盘中正在运行的旧桌宠。
+两端加载同一套 DSH 插件源码，共用进度、皮肤、陪伴和任务逻辑。配套桌宠分别提供 `CatOnDesk.app` 和 `CatOnDesk-win`，负责各系统的浮窗和全局输入。同一次 CI 运行会分别构建和验证两端产物，插件和配套桌宠的版本必须一致。升级前请退出托盘中正在运行的旧桌宠。
 
-从 GitHub Actions 的“Desktop pet compatibility”成功运行中下载 `emotion-pet-windows`，解压其中的完整 ZIP。必须保留 `emotion-pet` 与 `EmotionPet-win` 同级。在 DSH 加载 `emotion-pet`、批准更新并重启，点击首页“启用全局桌宠”。运行完整包无需 Node.js。只下载源码、只安装 DSH 页面插件或使用 Mac 完整包都不会带上 Windows exe。
+从 GitHub Actions 的“Desktop pet compatibility”成功运行中下载 `CatOnDesk-windows`，解压其中的完整 ZIP。必须保留 `CatOnDesk` 与 `CatOnDesk-win` 同级。在 DSH 加载 `CatOnDesk`、批准更新并重启，点击首页“启用全局桌宠”。运行完整包无需 Node.js。只下载源码、只安装 DSH 页面插件或使用 Mac 完整包都不会带上 Windows exe。
 
 原生桌宠启动在鼠标所在屏幕；可直接跨屏拖动，或从托盘“移动到显示器”选择任意屏幕。显示器拔出后恢复到剩余屏幕，内侧接缝不会触发收边。这里指所有物理显示器可用，不表示绕过 Windows 安全桌面、UAC 或独占全屏。
 
@@ -52,7 +54,7 @@ macOS 和 Windows 使用同一命令构建可直接打开的开发版应用；�
 npm run desktop:package
 ```
 
-macOS 产物为 `desktop/dist/EmotionPet.app`；Windows 产物为 `desktop/dist/EmotionPet-win/EmotionPet.exe`，使用时保留整个 `EmotionPet-win` 文件夹。Windows 编译监听模块使用系统 .NET Framework 4 的 C# 编译器；Mac 使用 Xcode Command Line Tools 的 Swift 编译器。Mac 开发包会在修改应用信息后进行本地临时签名并校验。运行打包产物无需 Node.js 或开发目录内的 Electron 依赖。
+macOS 产物为 `desktop/dist/CatOnDesk.app`；Windows 产物为 `desktop/dist/CatOnDesk-win/CatOnDesk.exe`，使用时保留整个 `CatOnDesk-win` 文件夹。Windows 编译监听模块使用系统 .NET Framework 4 的 C# 编译器；Mac 使用 Xcode Command Line Tools 的 Swift 编译器。Mac 开发包会在修改应用信息后进行本地临时签名并校验。运行打包产物无需 Node.js 或开发目录内的 Electron 依赖。
 
 开发时也可先执行 `npm run desktop:native` 构建本机监听模块，再手工启动：
 

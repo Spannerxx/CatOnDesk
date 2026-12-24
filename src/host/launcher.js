@@ -40,7 +40,7 @@ export function createLauncher(directory,adapters={}){
    let layout=packagedDesktop(root,platform)
    for(const candidate of [layout,packagedDesktop(root,platform,true)])try{await accessFile(candidate.executable);layout=candidate;packaged=true;break}catch{}
    if(!packaged){
-    try{executable=adapters.executable?adapters.executable():require(require.resolve('electron',{paths:[root]}))}catch{throw Error(platform==='win32'?'缺少 Windows 全局桌宠程序。请解压 Windows 完整包，保持 emotion-pet 与 EmotionPet-win 同级，再加载 emotion-pet；源码模式请在 desktop 安装依赖后重新构建。':'桌面依赖尚未安装，请在 emotion-pet/desktop 执行 npm install 后重试')}
+    try{executable=adapters.executable?adapters.executable():require(require.resolve('electron',{paths:[root]}))}catch{throw Error(platform==='win32'?'缺少 Windows 全局桌宠程序。请解压 Windows 完整包，保持 CatOnDesk 与 CatOnDesk-win 同级，再加载 CatOnDesk；源码模式请在 desktop 安装依赖后重新构建。':'桌面依赖尚未安装，请在 CatOnDesk/desktop 执行 npm install 后重试')}
    }
    await mkdir(directory,{recursive:true,mode:0o700})
    const env=desktopEnvironment(process.env,metadata,platform)
