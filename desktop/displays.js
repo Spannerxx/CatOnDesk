@@ -1,3 +1,4 @@
+import {dockViewport} from '../src/ui/geometry.js'
 /** Electron screen and window coordinates are DIP; negative monitor origins are valid. */
 const right=r=>r.x+r.width, bottom=r=>r.y+r.height
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(Math.max(lo,hi),v))
@@ -14,11 +15,13 @@ export function docking(bounds,display,displays){
  for(const [edge,distance,probe]of edges){
   if(distance>=22)continue
   if(displays.some(d=>d.id!==display.id&&probe.x>=d.bounds.x&&probe.x<right(d.bounds)&&probe.y>=d.bounds.y&&probe.y<bottom(d.bounds)))continue
-  const expanded=fitBounds(bounds,a),hidden=fitBounds({...expanded,width:80,height:112},a)
-  if(edge==='left')hidden.x=a.x
-  if(edge==='right')hidden.x=right(a)-hidden.width
-  if(edge==='top')hidden.y=a.y
-  if(edge==='bottom')hidden.y=bottom(a)-hidden.height
+  const expanded=fitBounds(bounds,a)
+  // Keep the hover target under the pointer when the pet opens.
+  if(edge==='left')expanded.x=a.x
+  if(edge==='right')expanded.x=right(a)-expanded.width
+  if(edge==='top')expanded.y=a.y
+  if(edge==='bottom')expanded.y=bottom(a)-expanded.height
+  const hidden=fitBounds(dockViewport(edge,expanded,a),a)
   return {edge,expanded,hidden}
  }
  return null

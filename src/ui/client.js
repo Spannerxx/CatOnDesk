@@ -13,7 +13,7 @@ import { createArt } from './art.js'
 import { createThreeArt } from './three-pet.js'
 import {selectTask} from '../core/tasks.js'
 import {createInputChannel,INPUT_LABELS} from './input-channel.js'
-import { drop, place } from './geometry.js'
+import { drop, place, dockViewport } from './geometry.js'
 export function createClient(React, CSS, version, catIcon) {
   const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt), LifePanel=createLifePanel(React,h)
   let local
@@ -79,14 +79,16 @@ export function createClient(React, CSS, version, catIcon) {
     const gesture = React.useRef(null)
     React.useEffect(() => { const resize = () => setSize({ w: innerWidth, h: innerHeight }); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize) }, [])
     if (!p.visible || nativeConnected) return null
-    const pos = drag || place(p.position, size.w, size.h), mood = shownMood(), skin = SKINS.find(s => s.id === p.skin)
+    const pos = drag || place(p.position, size.w, size.h, p.dock), mood = shownMood(), skin = SKINS.find(s => s.id === p.skin)
+    const dock = !hover && !drag ? p.dock : null
+    const view = dock ? dockViewport(dock,{...pos,width:164,height:228},{x:0,y:0,width:size.w,height:size.h}) : pos
     const start = e => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); gesture.current = { x: e.clientX, y: e.clientY, pos, moved: false }; setHover(true) }
     const move = e => { const g = gesture.current; if (!g) return; const dx = e.clientX-g.x, dy = e.clientY-g.y; if (Math.hypot(dx,dy)>5) g.moved = true; if (g.moved) setDrag({ x: g.pos.x+dx, y: g.pos.y+dy }) }
     const end = e => { const g = gesture.current; if (!g) return; gesture.current = null; if (g.moved) store.update(p => ({ ...p, ...drop(g.pos.x+e.clientX-g.x,g.pos.y+e.clientY-g.y,size.w,size.h) })); else interactPet('pet'); setDrag(null); setHover(false) }
-    return h('aside', { className: 'ep-float', style: { left: pos.x, top: pos.y }, 'data-dock': p.dock, 'data-hidden': Boolean(p.dock && !hover && !drag), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
+    return h('aside', { className: 'ep-float', style: { left: view.x, top: view.y, width:view.width, height:view.height }, 'data-dock': p.dock, 'data-hidden': Boolean(dock), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
       h('button', {className:'ep-label ep-task-bubble',disabled:!selectTask(live.tasks),onClick:()=>openTask(selectTask(live.tasks).id)},selectTask(live.tasks)?.title || MOODS[mood][0]),
       h(Celebration),
-      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
+      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, dock, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
       h('div', { className: 'ep-menu' }, h('button', { onClick: () => interactPet('feed') }, '喂食'), h('button', { onClick: () => interactPet('play') }, '玩耍'), h('button', { onClick: () => store.update(p => ({ ...p, visible: false })) }, '收起')))
   }
   const emptyList = { ids: [], phase: 'pending' }, emptyStatus = new Map()

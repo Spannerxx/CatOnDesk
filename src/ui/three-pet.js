@@ -23,7 +23,7 @@ export function bindPageKeyboard(onKeys, target = window, page = document) {
 export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   const api = factory(host,{ coat:COAT_MAP[initial.skin] || 'siamese', idleActions:true, pixelRatio:Math.min(devicePixelRatio || 1,1.5),onError })
   if (!api) throw new Error('WebGL unavailable')
-  let mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey='',appearanceKey='',cueKey=''
+  let dock = null, mood = 'idle', side = false, disposed = false, prefs = {}, currentSkin = initial.skin, optionsKey = '',companionKey='',appearanceKey='',cueKey=''
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let heldKeys = new Set(),lastLocalInput=-Infinity
   api.setOptions({followKeys:true,showKeyLabels:false})
@@ -37,6 +37,10 @@ export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
     else if(mood === 'playing') api.mouseMoved()
   },380)
   function update(value) {
+    if (dock !== (value.dock || null)) {
+      dock = value.dock || null
+      api.setDock(dock)
+    }
     mood = value.mood || 'idle'; prefs = value.prefs || {}
     const companion={...normalizeCompanion(value.companion),habits:normalizeHabits(value.companion?.habits),homeItems:normalizeHomeItems(value.companion?.homeItems),giftNotice:normalizeGiftNotice(value.companion?.giftNotice)}
     const stage=stageFor(value.level||1)
@@ -66,18 +70,18 @@ export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
   return { update, typingPulse,pointerInput, headAt:(x,y)=>api.headSideAt(x,y), releasePet:()=>api.releasePet(), dispose() { disposed=true;clearInterval(timer);unbind();unsubscribe();api.destroy() } }
 }
 export function createThreeArt(React,h,Fallback) {
-  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue}) {
+  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue,dock=null}) {
     const host=React.useRef(null),control=React.useRef(null),headPress=React.useRef(false),[failed,setFailed]=React.useState(false)
-    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource,cue});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource,cue}
+    const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource,cue,dock});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource,cue,dock}
     React.useEffect(()=>{
       try { control.current=mount3DPet(host.current,latest.current,()=>setFailed(true)) } catch {setFailed(true)}
       return ()=>{control.current?.dispose();control.current=null}
     },[])
-    React.useEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level,cue])
+    React.useLayoutEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level,cue,dock])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
-    if(failed)return h(Fallback,{skin,mood,size})
-    return h('div',{className:'ep-three',ref:host,style:{width:size,height:size},'data-pet3d':true,'aria-label':skin.name,
+    if(failed)return h(Fallback,{skin,mood,size,dock})
+    return h('div',{className:'ep-three',ref:host,style:dock?{width:'100%',height:'100%'}:{width:size,height:size},'data-pet3d':true,'aria-label':skin.name,
       onPointerDown:e=>{headPress.current=Boolean(control.current?.headAt(e.clientX,e.clientY));if(headPress.current){e.stopPropagation();host.current.setPointerCapture(e.pointerId)}},
       onPointerUp:e=>{const head=headPress.current;headPress.current=false;control.current?.releasePet();if(head){e.stopPropagation();onPet?.()}},onPointerCancel:()=>{headPress.current=false;control.current?.releasePet()},
     })

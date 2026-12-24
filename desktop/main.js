@@ -35,8 +35,16 @@ else {
     ipcMain.handle('pet:input-configure',(_,enabled)=>{if(typeof enabled!=='boolean')return;configureInput(enabled,true);return inputState.snapshot()})
     pointerTimer=setInterval(()=>{if(win.isDestroyed())return;if(inputState.pointer(screen.getCursorScreenPoint(),win.getBounds()))win.webContents.send('pet:pointer',inputState.snapshot().pointer)},40)
     ipcMain.on('pet:action', (_, id) => { if (snapshot && Date.now()-snapshot.at < 6000) bridge.queue(id) })
-    let dragging=null
-    function expand(){if(expanded&&dock){dock=null;win.setBounds(expanded,false);win.webContents.send('pet:dock',null)}}
+    let dragging=null, hoverExpanded=false
+    function expand(){
+      if(!expanded || !dock)return
+      dock=null
+      hoverExpanded=true
+      win.setBounds(expanded,false)
+      win.webContents.send('pet:dock',null)
+      clearTimeout(timer)
+      timer=setTimeout(snap,1600)
+    }
     function moveDrag(){
       if(!dragging||!win||win.isDestroyed())return
       const next=dragBounds(dragging,screen.getCursorScreenPoint()),current=win.getBounds()
@@ -44,7 +52,7 @@ else {
     }
     function finishDrag(){if(!dragging)return;moveDrag();dragging=null;clearInterval(dragTimer);clearTimeout(timer);timer=setTimeout(snap,1600)}
     ipcMain.on('pet:drag',(_,phase)=>{
-      if(phase==='begin'){clearTimeout(timer);clearInterval(dragTimer);expand();dragging={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds()};dragTimer=setInterval(moveDrag,16)}
+      if(phase==='begin'){clearTimeout(timer);clearInterval(dragTimer);expand();hoverExpanded=false;dragging={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds()};dragTimer=setInterval(moveDrag,16)}
       else if(phase==='move')moveDrag()
       else if(phase==='end')finishDrag()
     })
@@ -57,6 +65,14 @@ else {
       if(!win||win.isDestroyed()||dock||dragging)return
       const bounds=win.getBounds(),result=docking(bounds,screen.getDisplayMatching(bounds),screen.getAllDisplays())
       if(!result)return
+      if(hoverExpanded){
+        const {x,y}=screen.getCursorScreenPoint()
+        if(x>=bounds.x && x<bounds.x+bounds.width && y>=bounds.y && y<bounds.y+bounds.height){
+          timer=setTimeout(snap,350)
+          return
+        }
+        hoverExpanded=false
+      }
       dock=result.edge;expanded=result.expanded
       win.setBounds(result.hidden,false);win.webContents.send('pet:dock',dock)
     }
@@ -65,7 +81,7 @@ else {
       finishDrag();clearTimeout(timer)
       if(!win||win.isDestroyed())return
       const bounds=dock&&expanded?expanded:win.getBounds()
-      dock=null;expanded=null
+      dock=null;expanded=null;hoverExpanded=false
       win.setBounds(fitBounds(bounds,screen.getDisplayMatching(bounds).workArea),false)
       win.webContents.send('pet:dock',null)
     }
@@ -95,7 +111,7 @@ else {
     function moveToDisplay(id){
       const display=screen.getAllDisplays().find(d=>d.id===id)
       if(!display)return
-      dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null
+      dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null;hoverExpanded=false
       win.setBounds(placeOnDisplay(display),false);win.showInactive();win.webContents.send('pet:dock',null)
     }
     function refreshTray(){if(!tray||tray.isDestroyed())return;tray.setContextMenu(Menu.buildFromTemplate([

@@ -17,17 +17,35 @@ function svgElement(tag, props, ...children) {
   return node
 }
 const Art = createArt(svgElement), api = window.petDesktop
-let control=null, rendererFailed=false
-function updateCat(skin,mood,prefs,companion,level,cue) {
- const host=document.getElementById('pet');host.classList.add('ep-three');
- if(!rendererFailed) {try {if(!control)control=mount3DPet(host,{skin:skin.id,mood,prefs,companion,level,cue},()=>{rendererFailed=true;control?.dispose();control=null;previousAppearance=''});else control.update({skin:skin.id,mood,prefs,companion,level,cue});return}catch{rendererFailed=true}}
- const appearance=skin.id+':'+mood;if(appearance!==previousAppearance){host.replaceChildren(Art({skin,mood,size:202}));previousAppearance=appearance}
+let control=null, rendererFailed=false, dock=null, latest=null
+function drawCat() {
+  if (!latest) return
+  const {skin,mood}=latest, host=document.getElementById('pet')
+  host.classList.add('ep-three')
+  if (!rendererFailed) {
+    const state={...latest,skin:skin.id,dock}
+    try {
+      if (control) control.update(state)
+      else control=mount3DPet(host,state,()=>{rendererFailed=true;control?.dispose();control=null;drawCat()})
+      return
+    } catch {
+      rendererFailed=true
+      control?.dispose()
+      control=null
+    }
+  }
+  const appearance=skin.id+':'+mood+':'+dock
+  if (appearance!==previousAppearance) {
+    host.replaceChildren(Art({skin,mood,size:202,dock}))
+    previousAppearance=appearance
+  }
 }
 let previousAppearance = ''
 let celebrationTimer=null,celebrationId=null,invitationTimer=null
 function draw(value) {
   const skin = SKINS.find(s => s.id === value?.skin) || SKINS[0], mood = Object.hasOwn(MOODS,value?.mood) ? value.mood : 'offline'
-  updateCat(skin,mood,value?.prefs,value?.companion,value?.level,value?.cue)
+  latest={skin,mood,prefs:value?.prefs,companion:value?.companion,level:value?.level,cue:value?.cue}
+  drawCat()
   document.getElementById('status').textContent = MOODS[mood][0] + ' · '+stageFor(value?.level||1).name+' · Lv.' + (value?.level || 1)
   const celebration=value?.prefs?.celebrations!==false&&value?.celebration?.until>Date.now()?value.celebration:null
   const banner=document.getElementById('celebration')
@@ -55,8 +73,13 @@ function showInputStatus(value){document.getElementById('input-status').textCont
 showInputStatus(initial.input)
 api.onInputStatus(showInputStatus)
 document.getElementById('input-status').addEventListener('click',()=>{void api.configureInput(true).then(showInputStatus)})
-api.onDock(edge => {if(edge)document.body.dataset.dock=edge;else delete document.body.dataset.dock})
-document.body.addEventListener('mouseenter', () => { api.expand(); delete document.body.dataset.dock })
+api.onDock(edge => {
+  dock=edge
+  if(edge)document.body.dataset.dock=edge
+  else delete document.body.dataset.dock
+  drawCat()
+})
+document.body.addEventListener('mouseenter', () => { if(dock)api.expand() })
 for (const button of document.querySelectorAll('[data-action]')) button.addEventListener('click', () => api.action(button.dataset.action))
 document.getElementById('pair').addEventListener('click', () => api.copy())
 document.getElementById('close').addEventListener('click', () => api.close())
