@@ -19,7 +19,7 @@ export function createLauncher(directory,adapters={}){
    const response=await fetchHealth('http://127.0.0.1:19437/health',{headers:{Authorization:'Bearer '+value.token},signal:AbortSignal.timeout(800)})
    if(!response.ok)return null
    const health=await response.json()
-   if(health.pid===value.pid)return {token:value.token,port:19437,version:health.version}
+   if(health.pid===value.pid)return {token:value.token,port:19437,version:health.version,present:health.present===true}
   }catch{}
   return null
  }
@@ -27,7 +27,10 @@ export function createLauncher(directory,adapters={}){
   if(companion.version!==expectedVersion)throw Error('桌宠与插件版本不一致。请从托盘退出正在运行的桌宠，使用 '+expectedVersion+' 完整包并从 DSH 重新启动。')
   return companion
  }
- return {async launch(){
+ return {async present(){
+  const peer=await read()
+  return peer?.version===expectedVersion&&peer.present
+ },async launch(){
   const existing=await read();if(existing){
    compatible(existing)
    const response=await fetchHealth('http://127.0.0.1:19437/show',{method:'POST',headers:{Authorization:'Bearer '+existing.token},signal:AbortSignal.timeout(1500)})

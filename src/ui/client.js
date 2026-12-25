@@ -1,3 +1,5 @@
+import {createUsagePanel,watchPresence} from './usage-panel.js'
+import {usageDuration} from '../core/usage.js'
 import {createIdleDirector} from '../core/director.js'
 import {createLifePanel} from './life-panel.js'
 import {GIFTS} from '../core/life.js'
@@ -16,6 +18,8 @@ import {createInputChannel,INPUT_LABELS} from './input-channel.js'
 import { drop, place, dockViewport } from './geometry.js'
 export function createClient(React, CSS, version, catIcon) {
   const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt), LifePanel=createLifePanel(React,h)
+  const UsagePanel=createUsagePanel(React,h)
+  let todayUsage={},nativePresent=false,breakUntil=0
   let local
   try { local = window.localStorage } catch { local = { getItem() { throw Error('storage unavailable') }, setItem() { throw Error('storage unavailable') } } }
   let hostContext=null,hostRemote=null,panelOpen=0
@@ -106,12 +110,33 @@ export function createClient(React, CSS, version, catIcon) {
   function Watcher(props) {
     const list = (props.useSessions || fallbackList)(s => s), statuses = (props.useSessionStatus || fallbackStatus)(s => s)
     const available = Boolean(props.useSessions && props.useSessionStatus)
+    React.useEffect(()=>{
+      let stopped=false
+      const stop=watchPresence(()=>({
+        native:nativeConnected,present:nativePresent,visible:store.get().visible,
+        running:live.tasks.some(task=>task.mood==='thinking'||task.mood==='coding')
+      }),sample=>{
+        void transport('presence',sample).then(result=>{
+          if(!stopped){todayUsage=result.row;live={...live};publish()}
+        }).catch(()=>{})
+      })
+      return ()=>{stopped=true;stop()}
+    },[])
     const latest = React.useRef({ list, statuses, available }); latest.current = { list, statuses, available }
     React.useEffect(() => {
+      let deadline=0
       const update = () => {
         const { list, statuses, available } = latest.current
         const next = summarize(list, statuses, available, Date.now())
-        void store.sync(next.snapshots).catch(()=>{});if(store.get().focusUntil && store.get().focusUntil<Date.now()){notice='专注 25 分钟完成';void store.update(p=>({...p,focusUntil:0})).catch(()=>{})}
+        void store.sync(next.snapshots).catch(()=>{})
+        const profile=store.get(),now=Date.now()
+        if(deadline&&deadline<=now&&now-deadline<15000){
+          breakUntil=deadline+profile.prefs.breakMinutes*60000
+          notice='本次专注已结束'+(breakUntil>now?'，休息 '+profile.prefs.breakMinutes+' 分钟。':'。')
+        }
+        deadline=profile.focusUntil>now?profile.focusUntil:0
+        if(deadline)breakUntil=0
+        if(breakUntil&&breakUntil<=now){breakUntil=0;notice='休息结束，可以开始下一次专注了。'}
         acceptSummary(next)
       }
       update(); const timer = setInterval(update, 1000)
@@ -144,7 +169,7 @@ export function createClient(React, CSS, version, catIcon) {
           const body = await response.json()
           if (stopped || requestKey!==nativeKey) return
           if(body.version!==version){nativeConnected=false;nativeKey='';keyboardState='unavailable';inputChannel.reset();nativeState='桌宠与插件版本不一致，请使用同版本完整包';return}
-          nativeConnected=true;nativeState = '已连接 / Connected';if(notice==='自动连接中…'||notice==='正在启动…')notice=''
+          nativeConnected=true;nativePresent=body.present===true;nativeState = '已连接 / Connected';if(notice==='自动连接中…'||notice==='正在启动…')notice=''
           for (const item of body.actions || []) if (!ack.includes(item.id)) { if(item.action==='open-task')await openTask(item.sessionId);else if(ACTIONS[item.action])await action(item.action,'desktop:'+item.id);ack.push(item.id) }
           ack = ack.slice(-100)
         } catch { if(!stopped && requestKey===nativeKey){nativeConnected=false;nativeState = '连接失败：检查桌面伴侣与配对码 / Check companion and pairing code'} }
@@ -166,8 +191,11 @@ export function createClient(React, CSS, version, catIcon) {
     const care=companionView(p,t.level),stage=stageFor(t.level)
     const dressed={...care,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
     const skin = SKINS.find(s => s.id === (preview || p.skin)) || SKINS[0]
-    const setPref=(id,value)=>store.update(p=>({...p,prefs:{...p.prefs,[id]:value}}))
+    const setPref=(id,value,extra={})=>store.update(p=>({...p,prefs:{...p.prefs,[id]:value,...extra}}))
     const button = (text, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, text)
+    const focusButton=button(p.focusUntil?'结束专注':t.level<12?'专注 · Lv.12':('专注 '+p.prefs.focusMinutes+' 分钟'),()=>{
+      void store.command('focus',{start:!p.focusUntil,until:p.focusUntil}).then(()=>tell(p.focusUntil?'已结束专注':'专注已开始')).catch(()=>tell('未能更新专注计时'))
+    },{disabled:t.level<12})
     const label = m => MOODS[m]?.[0] || m
     return h('div', { className: 'ep-root' }, h('h1', null, 'CatOnDesk'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
       h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
@@ -176,12 +204,16 @@ export function createClient(React, CSS, version, catIcon) {
         h('div', { className: 'ep-row' }, h('span', null, t.xp + ' / ' + (t.next ?? 'MAX') + ' XP'), h('span', null, '✦ ' + t.points + ' 积分 / Points')),
         h('div',{className:'ep-row ep-bond'},h('span',{className:'ep-chip'},stage.name+' · '+PERSONALITIES.find(s=>s.id===care.personality).name),h('span',null,'♡ '+care.affection+' / 1000 · '+care.bond)),
         h('div', { className: 'ep-row', style: { marginTop: 14 } }, ...FEATURES.filter(f => ACTIONS[f.id]).map(f => { const a = ACTIONS[f.id], seconds = Math.max(0, Math.ceil(((p.cooldowns[f.id] || 0) + a.cooldown-Date.now())/1000)); return button(f.name + (t.level < f.level ? ' Lv.'+f.level : seconds ? ` ${seconds}s` : a.cost ? ` −${a.cost}✦` : ''), () => interactPet(f.id), { key: f.id, disabled: t.level < f.level || seconds > 0 || t.points < a.cost, title: f.en }) })),
-        h('div', { className: 'ep-row', style: { marginTop: 10 } }, button(nativeConnected ? '全局桌宠已连接' : '启用全局桌宠',()=>{void launchDesktop()}), button(p.visible ? '收起浮宠 / Hide' : '显示浮宠 / Show', () => store.update(p => ({ ...p, visible: !p.visible }))), button('回到可见位置 / Reset position', () => store.update(p => ({ ...p, visible: true, dock: null, position: { x: .8, y: .65 } }))), button(p.focusUntil ? '结束专注 / Stop focus' : '专注 25 分钟 / Focus', () => store.update(p => ({ ...p, focusUntil: p.focusUntil ? 0 : Date.now()+25*60000 })), { disabled: t.level < 12 })),
-        p.focusUntil > 0 && h('p', { className: 'ep-muted' }, '专注倒计时 ' + Math.ceil((p.focusUntil-Date.now())/60000) + ' 分钟'))),
+        h('div', { className: 'ep-row', style: { marginTop: 10 } }, button(nativeConnected ? '全局桌宠已连接' : '启用全局桌宠',()=>{void launchDesktop()}), button(p.visible ? '收起浮宠 / Hide' : '显示浮宠 / Show', () => store.update(p => ({ ...p, visible: !p.visible }))), button('回到可见位置 / Reset position', () => store.update(p => ({ ...p, visible: true, dock: null, position: { x: .8, y: .65 } }))), focusButton),
+        p.focusUntil > 0 && h('p', { className: 'ep-muted' }, '专注倒计时 ' + Math.max(0,Math.ceil((p.focusUntil-Date.now())/60000)) + ' 分钟'),
+        breakUntil>Date.now()&&h('p',{className:'ep-muted'},'休息剩余 '+usageDuration(breakUntil-Date.now())),
+        button(p.prefs.trackUsage?'今日 · 客户端 '+usageDuration(todayUsage.clientMs)+' · 陪伴 '+usageDuration(todayUsage.petMs):'每日使用统计已暂停',()=>setTab('usage'),{className:'ep-usage-today'}))),
+
       h('div', { className: 'ep-notice', role: 'status' }, !store.persisted() ? ('宿主成长存储尚未连接：'+store.error()) : notice || '成长规则：每 1000 Token +2 XP · 手工输入 +12 · 对话轮次 +8 · 工具调用 +2'),
       h('div', { className: 'ep-stats' }, ...[['Token',p.metrics.tokens],['手工输入 / Inputs',p.metrics.inputs],['对话轮次 / Turns',p.metrics.turns],['宠物互动 / Interactions',p.interactions]].map(([name,value]) => h('div', { key: name }, h('strong', null, (value || 0).toLocaleString()), name))),
-      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
+      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
       h('section', { className: 'ep-card', id: 'ep-content', role: 'tabpanel', 'aria-labelledby': 'ep-tab-'+tab },
+        tab==='usage'&&h(UsagePanel,{profile:p,transport,setPref,focus:focusButton}),
         tab==='life'&&h(LifePanel,{profile:p,tasks:status.tasks,command:async(action,payload)=>{const result=await store.command(action,payload);if(result.mood){reaction={mood:result.mood,until:Date.now()+3200};live={...live};publish()}return result}}),
         tab==='care'&&h('div',null,h('h2',null,'一起长大'),h('p',null,'等级让身体和动作成长；好感度来自日常互动，换毛色不会丢失陪伴关系。'),
           h('div',{className:'ep-stages'},...STAGES.map(s=>h('article',{key:s.id,className:'ep-stage','data-selected':s.id===stage.id},h('strong',null,s.name),h('p',null,'Lv.'+s.level),h('p',{className:'ep-muted'},s.id==='kitten'?'圆脑袋、小体型，解锁张望、舔爪和伸懒腰。':s.id==='junior'?'渐渐长大，新增整理毛发、趴窝和小扑玩。':'体型成熟，新增蜷身休息，保留所有成长动作。'),h('span',{className:'ep-chip'},s.id===stage.id?'当前阶段':t.level>=s.level?'已走过':'等待成长')))),

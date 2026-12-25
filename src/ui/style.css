@@ -36,3 +36,9 @@
 .ep-hanging-tail{transform-origin:50px 0;animation:ep-sway 2.8s ease-in-out infinite alternate}
 @keyframes ep-sway{from{transform:rotate(-8deg)}to{transform:rotate(28deg)}}
 @media(prefers-reduced-motion:reduce){.ep-dock-art *{animation:none!important;transition:none!important}}
+
+.ep-usage h2{margin:0 auto 0 0}.ep-usage h3{font-size:15px;margin:22px 0 8px}.ep-usage button[aria-pressed=true]{border-color:#399e84;background:#54bc9c18}
+.ep-usage .ep-stats button{padding:14px;text-align:left}.ep-usage .ep-stats strong{font-size:17px;font-variant-numeric:tabular-nums}
+.ep-trend{display:grid;grid-template-columns:54px 1fr 127px;gap:12px;align-items:center;font-variant-numeric:tabular-nums;font-size:12px}.ep-trend .ep-bar{margin:6px 0}.ep-trend span:last-child{text-align:right}
+.ep-calendar-scroll{overflow:auto;padding:4px}.ep-calendar{display:grid;gap:3px;min-width:700px}.ep-usage .ep-calendar button{padding:0;border:0;border-radius:3px;aspect-ratio:1}.ep-usage .ep-calendar button[aria-pressed=true]{outline:2px solid #399e84;outline-offset:1px}
+.ep-usage input[type=number]{width:68px}.ep-usage .ep-muted{margin:10px 0}.ep-usage-today{font-size:13px;font-variant-numeric:tabular-nums}

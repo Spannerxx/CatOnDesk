@@ -1,3 +1,5 @@
+import {normalizeUsage,mergeUsage,advanceUsage,recordEvent,addUsage} from './usage.js'
+import {usageDay} from '../core/usage.js'
 import {randomUUID} from 'node:crypto'
 import {newProfile,normalizeProfile,reconcile,interact,buySkin,dressCompanion,setPersonality,totals,METRICS} from '../core/progression.js'
 import {ACTIONS} from '../core/catalog.js'
@@ -28,7 +30,7 @@ function mergeProgress(profile,old) {
 
 /** Serialized host-owned transactions. Publish changes only after a successful write. */
 export function createLedger(table,clock=Date.now,random=Math.random) {
-  let tail=Promise.resolve()
+  let tail=Promise.resolve(), presence={at:0,sources:new Map()}
   async function settle(action,payload) {
     const saved=table.get('owner')||{profile:newProfile(),migrated:false,receipts:[]}
     let profile=normalizeProfile(saved.profile),game=normalizeGame(saved.game),migrated=saved.migrated===true
@@ -37,18 +39,30 @@ export function createLedger(table,clock=Date.now,random=Math.random) {
     const requestId=typeof payload.requestId==='string'?payload.requestId.slice(0,100):null
     const duplicate=requestId&&receipts.find(row=>row.id===requestId)
     if(duplicate)return {profile,game,error:duplicate.error||null,mood:duplicate.mood||null}
+    const initialInteractions=profile.interactions
     const now=clock()
+    let usage=normalizeUsage(saved.usage)
+    const due=profile.focusUntil&&profile.focusUntil<=now
+    const nextPresence=due||['presence','patch','restore','backup','focus'].includes(action)
+      ? advanceUsage(presence,usage,profile,now,action==='presence'?payload:null) : presence
     const activeGame=game&&!game.finished&&now<=game.deadline
     let error=null,mood=null,settingsOnly=false
     switch(action) {
       case 'backup':
-        if(saved.backupKey!==backupKey)await table.put('owner',{profile,migrated,receipts,game,backupKey})
-        return sealBackup(backupKey,profile,now)
+      case 'presence':
+      case 'usage-report':
+        break
+      case 'focus':
+        if(totals(profile).level<12)throw Error('Focus feature is locked')
+        if(payload.start===true&&!profile.focusUntil)profile.focusUntil=now+profile.prefs.focusMinutes*60000
+        if(payload.start===false&&payload.until===profile.focusUntil)profile.focusUntil=0
+        break
       case 'restore': {
         const source=openBackup(saved.backupKey,payload.backup)
         const old=normalizeProfile(source.profile)
         settingsOnly=source.settingsOnly
         profile=settingsOnly?restoreSettings(profile,old):mergeProgress(profile,old)
+        if(!settingsOnly)usage=mergeUsage(usage,source.profile.usage)
         migrated=true
         break
       }
@@ -59,6 +73,7 @@ export function createLedger(table,clock=Date.now,random=Math.random) {
       case 'sync': {
         const snapshots=payload.snapshots
         if(!Array.isArray(snapshots)||snapshots.length>10000||snapshots.some(row=>!Array.isArray(row)||typeof row[0]!=='string'||!row[1]||typeof row[1]!=='object'))throw Error('Invalid session snapshots')
+        if(profile.prefs.trackUsage&&payload.statEvent&&snapshots.length===1)recordEvent(usage,now,snapshots[0][0],payload.statEvent)
         const priorSessions=profile.sessions
         profile=reconcile(profile,snapshots)
         profile=observeLife(profile,snapshots,now,totals(profile).level,payload.liveTurn,priorSessions)
@@ -112,8 +127,14 @@ export function createLedger(table,clock=Date.now,random=Math.random) {
         ;({profile,error}=manageLife(profile,action,payload,now))
     }
     if(requestId&&RECEIPT_ACTIONS.has(action))receipts=[...receipts,{id:requestId,error:error||null,mood:mood||null}].slice(-256)
-    const next={profile,migrated,receipts,backupKey,game}
+    if(profile.prefs.trackUsage&&['interact','game-hit'].includes(action)&&profile.interactions>initialInteractions)addUsage(usage,now,'interactions',1)
+    const next={profile,migrated,receipts,backupKey,game,usage}
     if(JSON.stringify(next)!==JSON.stringify(saved))await table.put('owner',next)
+    presence=profile.prefs.trackUsage?nextPresence:{at:now,sources:new Map()}
+    if(action==='backup')return sealBackup(backupKey,{...profile,usage},now)
+    const today=usageDay(now)
+    if(action==='presence')return {today,row:usage.days[today]||{}}
+    if(action==='usage-report')return {today,days:usage.days}
     return {profile,game,error:error||null,mood:mood||null,settingsOnly}
   }
   return {

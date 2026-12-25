@@ -12,7 +12,7 @@ export function growth(xp) {
 }
 export const earnedXP = m => Math.floor(number(m.tokens) / 1000) * 2 + number(m.inputs) * 12 + number(m.turns) * 8 + number(m.calls) * 2
 export const earnedPoints = m => Math.floor(number(m.tokens) / 5000) + number(m.inputs) * 3 + number(m.turns) * 2 + Math.floor(number(m.calls) / 5)
-export function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion(), life:newLife() } }
+export function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {trackUsage:true,focusMinutes:25,breakMinutes:5,layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion(), life:newLife() } }
 export function normalizeProfile(v) {
   const p = newProfile()
   if (!v || typeof v !== 'object') return p
@@ -25,6 +25,11 @@ export function normalizeProfile(v) {
   p.skin = p.owned.includes(v.skin) ? v.skin : 'mint'
   p.prefs = { layout:['65','98','104'].includes(v.prefs?.layout) ? v.prefs.layout : '65', keyboard:v.prefs?.keyboard !== false, mouse:v.prefs?.mouse !== false, idle:v.prefs?.idle !== false, top:v.prefs?.top !== false, passThrough:v.prefs?.passThrough === true, autoDesktop:v.prefs?.autoDesktop !== false, opacity:typeof v.prefs?.opacity === 'number' && Number.isFinite(v.prefs.opacity) ? Math.max(.25,Math.min(1,v.prefs.opacity)) : 1 }
   p.favorites = SKINS.filter(s => Array.isArray(v.favorites) && v.favorites.includes(s.id)).map(s => s.id)
+  p.prefs.trackUsage=v.prefs?.trackUsage!==false
+  for(const [key,min,max,fallback] of [['focusMinutes',1,120,25],['breakMinutes',0,60,5]]){
+    const value=v.prefs?.[key]
+    p.prefs[key]=Number.isInteger(value)&&value>=min&&value<=max?value:fallback
+  }
   p.prefs.celebrations=v.prefs?.celebrations!==false
   p.names = Object.fromEntries(SKINS.filter(s => typeof v.names?.[s.id] === 'string').map(s => [s.id,v.names[s.id].slice(0,24)]))
   p.visible = v.visible !== false

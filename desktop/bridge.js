@@ -18,7 +18,7 @@ export function createBridge(onSnapshot, port = 19437,options={}) {
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
     const auth = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + token)
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) { res.writeHead(401); res.end(); return }
-    if(req.method==='GET'&&req.url==='/health'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true,pid:process.pid,version:options.version}));return}
+    if(req.method==='GET'&&req.url==='/health'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true,pid:process.pid,version:options.version,present:options.present?.()===true}));return}
     if(req.method==='POST'&&req.url==='/show'){
       if(!options.show){res.writeHead(503);res.end();return}
       try{options.show();res.writeHead(204);res.end()}catch{res.writeHead(503);res.end()}
@@ -52,7 +52,7 @@ export function createBridge(onSnapshot, port = 19437,options={}) {
         const source=v.companion
         const companion={...companionView({companion:source},v.level),habits:normalizeHabits(source?.habits),homeItems:normalizeHomeItems(source?.homeItems),appearance:normalizeAppearance(source?.appearance),giftNotice:normalizeGiftNotice(source?.giftNotice),autonomy:source?.autonomy!==false}
         onSnapshot({ task,celebration,cue,companion, skin: v.skin, mood: v.mood, level: v.level, prefs:{layout:['65','98','104'].includes(v.prefs?.layout)?v.prefs.layout:'65',keyboard:v.prefs?.keyboard!==false,mouse:v.prefs?.mouse!==false,idle:v.prefs?.idle!==false,celebrations:v.prefs?.celebrations!==false,top:v.prefs?.top!==false,passThrough:v.prefs?.passThrough===true,opacity:typeof v.prefs?.opacity==='number'&&Number.isFinite(v.prefs.opacity)?Math.max(.25,Math.min(1,v.prefs.opacity)):1}, at: Date.now() })
-        res.setHeader('Content-Type','application/json'); res.end(JSON.stringify({ version:options.version,actions: [...pending.values()] }))
+        res.setHeader('Content-Type','application/json'); res.end(JSON.stringify({ version:options.version,present:options.present?.()===true,actions: [...pending.values()] }))
       } catch { res.writeHead(400); res.end() }
     })
   })

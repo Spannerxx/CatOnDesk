@@ -6,6 +6,7 @@ export const stateSchema = { parse(v) {
   if (!v || typeof v !== 'object') return s
   for (const k of ['calls','ok','fail','turns','completed','errors','inputs','tokens','lastAt','retry']) s[k] = number(v[k])
   for (const k of ['turn','step','seq']) s[k] = Number.isSafeInteger(v[k]) ? v[k] : -1
+  s.tokenDelta=Number.isSafeInteger(v.tokenDelta)?v.tokenDelta:0
   s.last = ['ok','fail'].includes(v.last) ? v.last : null
   s.lastTool = typeof v.lastTool === 'string' ? v.lastTool.slice(0, 120) : null
   for (const k of ['pending','attempts']) if (v[k] && typeof v[k] === 'object' && !Array.isArray(v[k])) s[k] = Object.fromEntries(Object.entries(v[k]).filter(([,val]) => k === 'pending' ? typeof val === 'string' : Number.isSafeInteger(val) && val >= 0))
@@ -13,7 +14,7 @@ export const stateSchema = { parse(v) {
 } }
 export function fold(input, event) {
   if (Number.isSafeInteger(event.seq) && event.seq <= input.seq) return input
-  let s = { ...input, seq: Number.isSafeInteger(event.seq) ? event.seq : input.seq }
+  let s = { ...input, tokenDelta:0, seq: Number.isSafeInteger(event.seq) ? event.seq : input.seq }
   const d = event.data || {}
   if (event.type === 'session/end-seed' && d.inherited === true) return { ...initialState(), seq: s.seq }
   if (event.type === 'step/start') s = { ...s, turn: d.turn, step: d.step, retry: 0, attempts: {} }
@@ -37,7 +38,7 @@ export function fold(input, event) {
       const total = number(usage.inputTokens) + number(usage.outputTokens)
       const key = `${d.turn}:${d.step}:${s.retry}`
       const old = s.attempts[key] || 0
-      s = { ...s, tokens: Math.max(0, s.tokens + total - old), attempts: { ...s.attempts, [key]: total } }
+      s = { ...s, tokenDelta:total-old, tokens: Math.max(0, s.tokens + total - old), attempts: { ...s.attempts, [key]: total } }
     }
   }
   if (event.type === 'turn/end') {
@@ -48,6 +49,6 @@ export function fold(input, event) {
   return s
 }
 export function viewOf(s) {
-  const { pending, attempts, seq, retry, turn, step, ...view } = s
+  const { pending, attempts, seq, retry, turn, step, tokenDelta, ...view } = s
   return { ...view, eventSeq:seq, activeTools: Object.keys(pending).length }
 }

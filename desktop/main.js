@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen, clipboard, Tray, Menu, nativeImage, nativeTheme, shell } from 'electron'
+import { powerMonitor, app, BrowserWindow, ipcMain, screen, clipboard, Tray, Menu, nativeImage, nativeTheme, shell } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { createBridge } from './bridge.js'
 import {mkdir,writeFile,rename,readFile,unlink} from 'node:fs/promises'
@@ -23,7 +23,13 @@ else {
     app.dock?.hide()
     const inputState=createInputState(),inputPath=join(app.getPath('userData'),'global-input.json')
     let inputEnabled=true,inputStatus='off',input=null
-    bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },selfTest?0:19437,{version:app.getVersion(),input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){expand();win.showInactive()}}})
+    let locked=false,suspended=false
+    powerMonitor.on('lock-screen',()=>{locked=true})
+    powerMonitor.on('unlock-screen',()=>{locked=false})
+    powerMonitor.on('suspend',()=>{suspended=true})
+    powerMonitor.on('resume',()=>{suspended=false})
+    const present=()=>Boolean(win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()&&!locked&&!suspended&&powerMonitor.getSystemIdleState(300)==='active')
+    bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },selfTest?0:19437,{version:app.getVersion(),present,input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){expand();win.showInactive()}}})
     const port=await bridge.listen()
     const initialDisplay=screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     win = new BrowserWindow({ ...placeOnDisplay(initialDisplay), transparent: true, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, nodeIntegration: false, sandbox: true } })
