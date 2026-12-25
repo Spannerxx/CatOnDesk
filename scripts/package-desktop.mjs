@@ -8,6 +8,7 @@ const manifest=JSON.parse(await readFile(join(root,'package.json'),'utf8'))
 const mac=process.platform==='darwin'
 if(!mac&&process.platform!=='win32')throw Error('Desktop packaging supports macOS and Windows')
 await access(join(root,'desktop/native/bin',mac?'keyboard-monitor':'keyboard-monitor.exe'))
+await access(join(root,'desktop/native/bin',mac?'window-monitor':'window-monitor.exe'))
 const executable=process.env.EMOTION_PET_ELECTRON||require(require.resolve('electron',{paths:[join(root,'desktop')]}))
 const source=mac?dirname(dirname(dirname(executable))):dirname(executable),destination=join(root,mac?'desktop/dist/CatOnDesk.app':'desktop/dist/CatOnDesk-win')
 await mkdir(dirname(destination),{recursive:true})

@@ -69,6 +69,7 @@ draw(initial.snapshot)
 api.onSnapshot(draw)
 api.onTyping(()=>control?.typingPulse())
 api.onPointer(value=>control?.pointerInput(value))
+api.onSystem(message=>{document.getElementById('status').dataset.system=message})
 api.onMotion(value=>control?.motion(value))
 function showInputStatus(value){document.getElementById('input-status').textContent='键盘联动：'+(INPUT_LABELS[value?.status]||'未连接')+' · 点击连接'}
 showInputStatus(initial.input)

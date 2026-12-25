@@ -6,3 +6,4 @@ main{position:relative;-webkit-app-region:no-drag;width:220px;height:202px}main 
 #input-status{display:block;max-width:204px;margin:5px auto 0;font-size:9px;line-height:1.5;white-space:normal}body[data-dock] #input-status{display:none}
 
 #invitation{position:absolute;top:34px;left:8px;right:8px;padding:5px 8px;border-radius:10px;background:#edf4eef2;color:#354c40;font:11px system-ui;text-align:center;pointer-events:none;z-index:3}#invitation[hidden],body[data-dock] #invitation{display:none}
+header[data-system]:not([data-system=""])::after{content:" · " attr(data-system);font-size:10px;color:#86511d}
