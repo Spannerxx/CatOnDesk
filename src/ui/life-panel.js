@@ -1,3 +1,4 @@
+import {catRhythm} from '../core/director.js'
 import {GIFTS,HOME_SLOTS} from '../core/life.js'
 import {SKINS} from '../core/catalog.js'
 import {totals} from '../core/progression.js'
@@ -47,8 +48,13 @@ export function createLifePanel(React,h) {
     const playable=game&&!game.finished&&remaining>0
     let content
     if(page==='diary'){
+      const rhythm=catRhythm(state)
       const entries=state.journal.filter(entry=>!pinnedOnly||entry.pinned).slice().reverse()
-      content=h('div',null,button(pinnedOnly?'查看全部':'只看收藏',()=>setPinnedOnly(!pinnedOnly)),
+      content=h('div',null,
+        card('rhythm',rhythm.period+' · '+rhythm.feeling,
+          (rhythm.favorite===null?'互动几次后会记住常见时段':'最常一起玩在 '+rhythm.favorite+' 点左右')+
+          (profile.prefs.trackUsage?'':' · 已暂停记录互动时间')),
+        button(pinnedOnly?'查看全部':'只看收藏',()=>setPinnedOnly(!pinnedOnly)),
         !entries.length&&h('p',null,pinnedOnly?'还没有收藏的回忆。':'从一次互动或完成一轮任务开始。'),
         ...entries.map(entry=>card(entry.id,entry.title,new Date(entry.at).toLocaleString('zh-CN'),
           button(entry.pinned?'★ 已收藏':'☆ 收藏',()=>send('journal-pin',{id:entry.id,pinned:!entry.pinned}),{disabled:pending}))))

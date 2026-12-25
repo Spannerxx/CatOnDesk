@@ -48,7 +48,7 @@ export function createClient(React, CSS, version, catIcon) {
     const events=completionTracker.observe(next)
     if(events.length&&store.get().prefs.celebrations!==false){const event=events.at(-1);celebration={...event,title:events.length>1?events.length+' 项任务完成':event.title,xp:events.reduce((sum,e)=>sum+e.xp,0),points:events.reduce((sum,e)=>sum+e.points,0)}}
     const profile=store.get()
-    idleCue=director.observe({mood:next.mood,enabled:profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
+    idleCue=director.observe({mood:next.mood,enabled:profile.focusUntil<=Date.now()&&profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),life:profile.life,habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
     live=next;publish()
   }
   function Celebration(){return store.get().prefs.celebrations!==false&&celebration?.until>Date.now()?h('div',{className:'ep-celebration',role:'status'},h('strong',null,'✦ 完成啦！'),h('span',null,celebration.title),h('small',null,'任务期间成长 +'+celebration.xp+' XP · +'+celebration.points+'✦')):null}

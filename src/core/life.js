@@ -45,10 +45,12 @@ export function normalizeGiftNotice(value,now=Date.now()) {
   return giftType(value?.type)&&idOf(value.id)&&at>0&&at<=now&&now-at<12000?{id:value.id,type:value.type,at}:null
 }
 export function newLife() {
-  return {startedAt:0,habits:normalizeHabits(),journal:[],seen:{},levelMilestone:0,completed:0,gifts:[],ownedGifts:[],giftDay:'',giftToday:0,home:{left:null,right:null,shelf:null},autonomy:true,coats:[],selectedCoat:null,projects:[],bindings:{}}
+  return {hours:Array(24).fill(0),lastTouch:0,startedAt:0,habits:normalizeHabits(),journal:[],seen:{},levelMilestone:0,completed:0,gifts:[],ownedGifts:[],giftDay:'',giftToday:0,home:{left:null,right:null,shelf:null},autonomy:true,coats:[],selectedCoat:null,projects:[],bindings:{}}
 }
 export function normalizeLife(value) {
   const s=newLife(),v=value||{}
+  s.hours=s.hours.map((_,i)=>Math.min(10000,count(v.hours?.[i])))
+  s.lastTouch=stamp(v.lastTouch)
   s.startedAt=stamp(v.startedAt)
   for(const key of ['completed','levelMilestone'])s[key]=count(v[key])
   s.giftDay=typeof v.giftDay==='string'&&/^\d{4}-\d\d-\d\d$/.test(v.giftDay)?v.giftDay:''
@@ -130,6 +132,10 @@ export function trainLife(profile,id,now) {
   const state=normalizeLife(profile.life)
   if(!HABITS.includes(id))return profile
   begin(state,now)
+  if(profile.prefs?.trackUsage!==false){
+    state.hours[new Date(now).getHours()]++
+    state.lastTouch=now
+  }
   const n=++state.habits[id]
   if([1,5,20,50].includes(n))remember(state,'habit:'+id+':'+n,'habit',({pet:'一起摸摸',feed:'一起开饭',play:'一起玩耍',dance:'一起庆祝'})[id]+' · 第 '+n+' 次',now)
   return {...profile,life:normalizeLife(state)}
@@ -225,6 +231,7 @@ export function mergeLife(current,backup) {
     ...(a.startedAt?a:b),seen,giftDay,
     giftToday:Math.max(a.giftDay===giftDay?a.giftToday:0,b.giftDay===giftDay?b.giftToday:0),
     completed:Math.max(a.completed,b.completed),levelMilestone:Math.max(a.levelMilestone,b.levelMilestone),
+    hours:a.hours.map((n,i)=>Math.max(n,b.hours[i])),lastTouch:Math.max(a.lastTouch,b.lastTouch),
     habits:Object.fromEntries(HABITS.map(key=>[key,Math.max(a.habits[key],b.habits[key])])),
     journal:dedup([...b.journal,...a.journal]),gifts:dedup([...b.gifts,...a.gifts]),
     ownedGifts:[...new Set([...a.ownedGifts,...b.ownedGifts])],
