@@ -1,4 +1,4 @@
-import {dockViewport} from '../src/ui/geometry.js'
+import {dockCandidates,dockViewport} from '../src/ui/geometry.js'
 /** Electron screen and window coordinates are DIP; negative monitor origins are valid. */
 const right=r=>r.x+r.width, bottom=r=>r.y+r.height
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(Math.max(lo,hi),v))
@@ -9,19 +9,27 @@ export function placeOnDisplay(display,size={width:220,height:330}){
  return fitBounds({...size,x:area.x+area.width-size.width-10,y:area.y+area.height-size.height-20},area)
 }
 export function displayChoices(displays){return displays.map((display,index)=>({id:display.id,label:`显示器 ${index+1}${display.label?' · '+display.label:''} · ${display.bounds.width}×${display.bounds.height}`}))}
-export function docking(bounds,display,displays){
- const a=display.workArea,p=display.bounds,cx=clamp(bounds.x+bounds.width/2,p.x,right(p)-1),cy=clamp(bounds.y+bounds.height/2,p.y,bottom(p)-1)
- const edges=[['left',bounds.x-a.x,{x:p.x-1,y:cy}],['right',right(a)-right(bounds),{x:right(p),y:cy}],['top',bounds.y-a.y,{x:cx,y:p.y-1}],['bottom',bottom(a)-bottom(bounds),{x:cx,y:bottom(p)}]]
- for(const [edge,distance,probe]of edges){
-  if(distance>=22)continue
-  if(displays.some(d=>d.id!==display.id&&probe.x>=d.bounds.x&&probe.x<right(d.bounds)&&probe.y>=d.bounds.y&&probe.y<bottom(d.bounds)))continue
-  const expanded=fitBounds(bounds,a)
+// Project the entire visible peek onto the physical monitor edge. Even a
+// partial overlap with an adjacent monitor makes this an internal seam.
+function crossesSeam(edge,peek,screen,neighbor){
+ if(edge==='left'||edge==='right'){
+  const x=edge==='left'?screen.x-1:right(screen)
+  return x>=neighbor.x&&x<right(neighbor)&&peek.y<bottom(neighbor)&&bottom(peek)>neighbor.y
+ }
+ const y=edge==='top'?screen.y-1:bottom(screen)
+ return y>=neighbor.y&&y<bottom(neighbor)&&peek.x<right(neighbor)&&right(peek)>neighbor.x
+}
+export function docking(bounds,display,displays,motion){
+ const a=display.workArea,fitted=fitBounds(bounds,a)
+ for(const edge of dockCandidates(fitted,a,22,motion)){
+  const expanded={...fitted}
   // Keep the hover target under the pointer when the pet opens.
   if(edge==='left')expanded.x=a.x
   if(edge==='right')expanded.x=right(a)-expanded.width
   if(edge==='top')expanded.y=a.y
   if(edge==='bottom')expanded.y=bottom(a)-expanded.height
   const hidden=fitBounds(dockViewport(edge,expanded,a),a)
+  if(displays.some(d=>d.id!==display.id&&crossesSeam(edge,hidden,display.bounds,d.bounds)))continue
   return {edge,expanded,hidden}
  }
  return null

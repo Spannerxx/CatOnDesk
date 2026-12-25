@@ -52,8 +52,26 @@ export function createDockRig(THREE, {head, M, makeSausage, shapeSausage, AZ, ba
       paw.add(crease)
     }
   }
+  // Keep the last drawn face and ear transforms for picking after the live
+  // head returns to the full scene. Share geometry without duplicating it.
+  const surfaces = [], targets = []
+  head.traverse(node => {
+    if (node.isMesh && (node.material === M.head || node.material === M.ear)) {
+      surfaces.push(node)
+      targets.push(new THREE.Mesh(node.geometry, node.material))
+    }
+  })
+  const center = new THREE.Vector3()
   const position = new THREE.Vector3(), rotation = new THREE.Euler()
   return {
+    headSideAt(point, ray) {
+      if (tail.visible || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return 0
+      ray.setFromCamera(point, camera)
+      const [hit] = ray.intersectObjects(targets, false)
+      if (!hit) return 0
+      if (paws.visible && ray.intersectObject(paws, true)[0]?.distance < hit.distance) return 0
+      return point.x > center.x ? -1 : 1
+    },
     render(renderer, edge, w, h, t, reduced) {
       const side = edge === 'left' ? 1 : edge === 'right' ? -1 : 0
       const span = edge === 'top' ? 1.83 : side ? 2.12 : 1.09
@@ -86,6 +104,8 @@ export function createDockRig(THREE, {head, M, makeSausage, shapeSausage, AZ, ba
         head.position.set(side * (.36 + .055*peek - width/2), side ? 0 : -span/2 + .026*peek, 0)
         head.rotation.set(.19, side*.09, -side*(1.12 + .055*peek), 'ZXY')
         renderer.render(scene, camera)
+        center.setFromMatrixPosition(head.matrixWorld).project(camera)
+        for (let i = 0; i < targets.length; i++) targets[i].matrixWorld.copy(surfaces[i].matrixWorld)
       } finally {
         parent.add(head)
         head.position.copy(position)

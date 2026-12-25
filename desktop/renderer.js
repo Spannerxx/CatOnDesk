@@ -86,7 +86,7 @@ document.getElementById('close').addEventListener('click', () => api.close())
 // Head raycast pets; body pointer movement drags the native window.
 let pointer = null
 const pet=document.getElementById('pet')
-pet.addEventListener('pointerdown',e=>{if(e.button!==0)return;const head=Boolean(control?.headAt(e.clientX,e.clientY));pointer={head};pet.setPointerCapture(e.pointerId);if(!head)api.drag('begin')})
+pet.addEventListener('pointerdown',e=>{if(e.button!==0)return;const head=Boolean(control ? control.headAt(e.clientX,e.clientY) : e.target.closest?.('.ep-head'));pointer={head};pet.setPointerCapture(e.pointerId);if(!head)api.drag('begin')})
 pet.addEventListener('pointermove',()=>{if(pointer&&!pointer.head)api.drag('move')})
 function release(){if(!pointer)return;if(pointer.head){control?.releasePet();api.action('pet')}else api.drag('end');pointer=null}
 pet.addEventListener('pointerup',release);pet.addEventListener('pointercancel',()=>{control?.releasePet();api.drag('end');pointer=null})

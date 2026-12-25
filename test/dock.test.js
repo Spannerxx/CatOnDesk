@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { dockViewport } from '../src/ui/geometry.js'
+import { dockViewport, drop } from '../src/ui/geometry.js'
 import { docking } from '../desktop/displays.js'
 import { poseHangingTail } from '../src/ui/dock-rig.js'
 import { createArt } from '../src/ui/art.js'
@@ -73,7 +73,7 @@ test('3D docking preserves aspect, reuses the face and restores the full scene',
   const source=readFileSync(new URL('../src/ui/renderer-runtime.js',import.meta.url),'utf8')
   const noop=()=>{}
   const context=new Proxy({},{get:()=>noop})
-  const element=()=>({style:{},querySelectorAll:()=>[],classList:{add:noop,toggle:noop},append:noop,appendChild:noop,remove:noop,addEventListener:noop,removeEventListener:noop,getContext:()=>context})
+  const element=()=>({style:{},contains:()=>true,getBoundingClientRect(){return {left:0,top:0,width:this.width,height:this.height}},querySelectorAll:()=>[],classList:{add:noop,toggle:noop},append:noop,appendChild:noop,remove:noop,addEventListener:noop,removeEventListener:noop,getContext:()=>context})
   const host=element()
   let frame, scene, camera, current, center
   class Surface {
@@ -113,7 +113,18 @@ test('3D docking preserves aspect, reuses the face and restores the full scene',
       if(edge==='bottom')assert.ok(Math.abs(center.y+1)<.06)
       else assert.ok(edge==='left'?center.x<0:center.x>0)
     }
+    // The live head is already back in the perspective scene at this point.
+    if(edge==='top')assert.equal(pet.headSideAt(50,35),0)
+    else {
+      const x=edge==='left'?20:66, y=edge==='bottom'?53:59
+      assert.ok(pet.headSideAt(x,y))
+      assert.equal(pet.headSideAt(x-12,y),1)
+      assert.equal(pet.headSideAt(x+12,y),-1)
+      assert.equal(pet.headSideAt(edge==='left'?84:2,2),0)
+      if(edge!=='bottom')assert.equal(pet.headSideAt(edge==='left'?3:83,28),0)
+    }
     pet.setDock(null)
+    assert.equal(pet.headSideAt(width/2,height/2),0)
     draw(220,202)
     assert.equal(scene,full)
     assert.equal(camera.isPerspectiveCamera,true)
@@ -132,4 +143,33 @@ test('expanded hover targets cover the peek even when dropped slightly away from
     assert.ok(hidden.x+hidden.width<=expanded.x+expanded.width)
     assert.ok(hidden.y+hidden.height<=expanded.y+expanded.height)
   }
+})
+
+
+test('the plugin and desktop pick the nearest edge, using drag direction for ties',()=>{
+  const area={x:0,y:0,width:1920,height:1080}, monitor={id:1,bounds:area,workArea:area}
+  for(const [x,y,dx,dy,edge] of [
+    [19,0,-100,-1,'top'],[5,15,-1,-100,'left'],[1685,750,100,1,'bottom'],
+    [1700,8,1,-100,'right'],[0,0,-10,-60,'top'],[0,0,-60,-10,'left'],
+    [1700,750,10,60,'bottom'],[1700,750,60,10,'right'],[100,100,0,0,null]
+  ]){
+    const motion={dx,dy}
+    const native=docking({x,y,width:220,height:330},monitor,[monitor],motion)
+    assert.equal(native?.edge??null,edge)
+    if(native)assert.equal(docking(native.expanded,monitor,[monitor],motion).edge,edge)
+    assert.equal(drop(x,y,1700+164,750+228,motion).dock,edge)
+  }
+})
+
+test('bottom SVG keeps ear tips and whole eyes inside the crop and stops animation for reduced motion',()=>{
+  const art=createArt((tag,props,...children)=>({tag,props,children}))
+  const svg=art({dock:'bottom',skin:SKINS[0]})
+  const group=svg.children.find(c=>c?.props?.transform)
+  const [x,y,scale,cx,cy]=group.props.transform.match(/-?(?:[0-9]*[.])?[0-9]+/g).map(Number)
+  for(const [px,py] of [[108,25],[192,25],[116,73],[184,103]]){
+    assert.ok(x+scale*(px+cx)>0 && x+scale*(px+cx)<132)
+    assert.ok(y+scale*(py+cy)>0 && y+scale*(py+cy)<64)
+  }
+  const css=readFileSync(new URL('../src/ui/style.css',import.meta.url),'utf8')
+  assert.ok(css.includes('@media(prefers-reduced-motion:reduce){.ep-dock-art *{animation:none!important'))
 })

@@ -3,10 +3,20 @@ export function place(position, width, height, dock = null) {
   const y = dock === 'top' ? 0 : dock === 'bottom' ? 1 : position.y
   return { x: Math.round(Math.max(0, width - 164) * x), y: Math.round(Math.max(0, height - 228) * y) }
 }
-export function drop(x, y, width, height) {
+// Rank fitted bounds in DIP (or CSS pixels). Drag direction breaks corner ties.
+export function dockCandidates(bounds, area, threshold, {dx=0, dy=0} = {}) {
+  const x = bounds.x - area.x, y = bounds.y - area.y
+  return [
+    ['left', x, -dx], ['right', area.width - bounds.width - x, dx],
+    ['top', y, -dy], ['bottom', area.height - bounds.height - y, dy]
+  ].filter(([,distance]) => distance < threshold)
+    .sort((a,b) => a[1]-b[1] || b[2]-a[2])
+    .map(([edge]) => edge)
+}
+export function drop(x, y, width, height, motion) {
   const maxX = Math.max(0, width - 164), maxY = Math.max(0, height - 228)
   x = Math.min(maxX, Math.max(0, x)); y = Math.min(maxY, Math.max(0, y))
-  const dock = x < 24 ? 'left' : maxX - x < 24 ? 'right' : y < 24 ? 'top' : maxY - y < 24 ? 'bottom' : null
+  const [dock = null] = dockCandidates({x,y,width:164,height:228}, {x:0,y:0,width,height}, 24, motion)
   return { position: { x: maxX ? x / maxX : 0, y: maxY ? y / maxY : 0 }, dock }
 }
 

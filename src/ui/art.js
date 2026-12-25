@@ -42,7 +42,7 @@ export function createArt(h) {
       return h('svg',{viewBox,width:'100%',height:'100%',className:'ep-dock-art','aria-hidden':true},defs,
         dock === 'top' ? path('M50 -9C50 18 40 45 52 71Q63 93 77 79',{
           className:'ep-hanging-tail',fill:'none',stroke:point?dark:skin.color,strokeLinecap:'round',strokeWidth:16
-        }) : h('g',{transform:side ? `translate(${side===1?20:66} 59) rotate(${side*64}) scale(.81) translate(-150 -89)` : 'translate(-84 -32)'},face),
+        }) : h('g',{transform:side ? `translate(${side===1?20:66} 59) rotate(${side*64}) scale(.81) translate(-150 -89)` : 'translate(66 53) scale(.74) translate(-150 -89)'},face),
         side ? [26,92].map(y=>ellipse(side===1?2:84,y,13,10,point?dark:coat,{key:y,stroke:dark,strokeWidth:1})) : null)
     }
     const keys=[]

@@ -37,3 +37,20 @@ test('staggered monitors dock only on exposed edges',()=>{
  assert.equal(docking(box(1700,100),primary,[primary,neighbor]).edge,'right')
  assert.equal(docking(box(1700,700),primary,[primary,neighbor]),null)
 })
+
+test('a fitted corner skips the internal seam before and after hover expansion',()=>{
+ const neighbor=display(7,1920,110),all=[primary,neighbor]
+ const result=docking({x:1700,y:-100,width:220,height:330},primary,all)
+ assert.equal(result.edge,'top')
+ assert.deepEqual(docking(result.expanded,primary,all),result)
+})
+
+test('even partial seams block the peek, but touching the endpoint is allowed',()=>{
+ const b={x:1700,y:100,width:220,height:330}
+ // The right peek covers y=[206,324), the bottom peek covers x=[344,476).
+ assert.equal(docking(b,primary,[primary,display(7,1920,323)]),null)
+ assert.equal(docking(b,primary,[primary,display(7,1920,324)]).edge,'right')
+ const lower={...b,x:300,y:750}
+ assert.equal(docking(lower,primary,[primary,display(7,475,1080)]),null)
+ assert.equal(docking(lower,primary,[primary,display(7,476,1080)]).edge,'bottom')
+})

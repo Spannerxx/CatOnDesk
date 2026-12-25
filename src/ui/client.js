@@ -82,9 +82,19 @@ export function createClient(React, CSS, version, catIcon) {
     const pos = drag || place(p.position, size.w, size.h, p.dock), mood = shownMood(), skin = SKINS.find(s => s.id === p.skin)
     const dock = !hover && !drag ? p.dock : null
     const view = dock ? dockViewport(dock,{...pos,width:164,height:228},{x:0,y:0,width:size.w,height:size.h}) : pos
-    const start = e => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); gesture.current = { x: e.clientX, y: e.clientY, pos, moved: false }; setHover(true) }
+    const start = e => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); gesture.current = { x: e.clientX, y: e.clientY, pos, dock, svgHead: Boolean(e.target.closest?.('.ep-head')), moved: false }; setHover(true) }
     const move = e => { const g = gesture.current; if (!g) return; const dx = e.clientX-g.x, dy = e.clientY-g.y; if (Math.hypot(dx,dy)>5) g.moved = true; if (g.moved) setDrag({ x: g.pos.x+dx, y: g.pos.y+dy }) }
-    const end = e => { const g = gesture.current; if (!g) return; gesture.current = null; if (g.moved) store.update(p => ({ ...p, ...drop(g.pos.x+e.clientX-g.x,g.pos.y+e.clientY-g.y,size.w,size.h) })); else interactPet('pet'); setDrag(null); setHover(false) }
+    const end = e => {
+      const g = gesture.current
+      if (!g) return
+      gesture.current = null
+      if (g.moved) {
+        const dx = e.clientX-g.x, dy = e.clientY-g.y
+        store.update(p => ({ ...p, ...drop(g.pos.x+dx,g.pos.y+dy,size.w,size.h,{dx,dy}) }))
+      } else if (!g.dock || g.svgHead) interactPet('pet')
+      setDrag(null)
+      setHover(Boolean(g.dock && !g.moved))
+    }
     return h('aside', { className: 'ep-float', style: { left: view.x, top: view.y, width:view.width, height:view.height }, 'data-dock': p.dock, 'data-hidden': Boolean(dock), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
       h('button', {className:'ep-label ep-task-bubble',disabled:!selectTask(live.tasks),onClick:()=>openTask(selectTask(live.tasks).id)},selectTask(live.tasks)?.title || MOODS[mood][0]),
       h(Celebration),

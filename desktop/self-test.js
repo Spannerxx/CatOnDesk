@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {placeOnDisplay} from './displays.js'
+import {dockViewport} from '../src/ui/geometry.js'
 /** Packaged-app diagnostic; runs only with --self-test and never records input or pairing keys. */
 export async function runNativeSelfTest({win,screen,port,version,token,reportPath,trayImages=[]}){
  const report={platform:process.platform,architecture:process.arch,version,checks:[],displays:screen.getAllDisplays().length,passed:false}
@@ -24,14 +25,31 @@ export async function runNativeSelfTest({win,screen,port,version,token,reportPat
   const response=await fetch(origin+'/show',{method:'POST',headers,signal:AbortSignal.timeout(3000)})
   check('authenticated-show-restores-window',response.ok&&win.isVisible())
   const original=win.getBounds()
-  for(const display of screen.getAllDisplays()){
-   const destination=placeOnDisplay(display)
-   win.setBounds(destination,false)
-   for(let i=0;i<40;i++){const b=win.getBounds();if(b.x===destination.x&&b.y===destination.y)break;await new Promise(resolve=>setTimeout(resolve,50))}
-   const actual=win.getBounds()
-   check('move-to-display-'+display.id,actual.x===destination.x&&actual.y===destination.y)
+  async function verifyBounds(name,expected){
+   const matches=()=>{const actual=win.getBounds();return ['x','y','width','height'].every(k=>Math.abs(actual[k]-expected[k])<=1)}
+   // Allow DIP rounding and asynchronous native window repositioning.
+   for(let i=0;i<40&&!matches();i++)await new Promise(resolve=>setTimeout(resolve,50))
+   check(name,matches())
   }
-  win.setBounds(original,false)
+  try{
+   for(const display of screen.getAllDisplays()){
+    const destination=placeOnDisplay(display)
+    win.setBounds(destination,false)
+    await verifyBounds('move-to-display-'+display.id,destination)
+    for(const edge of ['left','right','top','bottom']){
+     const peek=dockViewport(edge,destination,display.workArea)
+     win.setBounds(peek,false)
+     win.webContents.send('pet:dock',edge)
+     await verifyBounds('dock-'+edge+'-'+display.id,peek)
+     win.setBounds(destination,false)
+     win.webContents.send('pet:dock',null)
+     await verifyBounds('expand-'+edge+'-'+display.id,destination)
+    }
+   }
+  }finally{
+   win.setBounds(original,false)
+   win.webContents.send('pet:dock',null)
+  }
   report.passed=true
  }finally{if(reportPath)await writeFile(reportPath,JSON.stringify(report,null,2)+'\n')}
  return report

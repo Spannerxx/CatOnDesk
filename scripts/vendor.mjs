@@ -13,6 +13,10 @@ cat = cat.replace('S.nextAct = t + rnd(7000, 15000);','S.nextAct = t + rnd(compa
 cat = cat.replace("const busy = !!handoff ||",'const busy = (!reduceMotion && (S.act || S.loaf > .001 || S.curl > .001 || S.low > .001 || companionRig.transitioning())) || !!handoff ||')
 cat = cat.replace('  renderer.render(scene, camera);','  companionRig.frame(dt,t,reduceMotion,P);\n  if (dockEdge) dockRig.render(renderer,dockEdge,w,h,t,reduceMotion); else renderer.render(scene, camera);\n  if (renderer.domElement.style.visibility) renderer.domElement.style.visibility = \'\';')
 cat = cat.replace("if ('idleActions' in o) {", "if ('idleActions' in o && idleActions !== !!o.idleActions) {")
+// Both pointerdown and the host's headSideAt use this path.
+cat = cat.replace('petRay.setFromCamera(petAt, camera);', `if (renderer.domElement.style.visibility === 'hidden' || !r.width || !r.height) return 0;
+  if (dockEdge) return dockRig.headSideAt(petAt, petRay);
+  petRay.setFromCamera(petAt, camera);`)
 // Scope pointer interactions to this cat; keep release global so dragging out releases petting.
 cat = cat.replace("window.addEventListener(type, fn, opt); offs.push(() => window.removeEventListener(type, fn, opt));", "const target = type === 'pointermove' || type === 'pointerdown' || type === 'pointerout' ? host : window; target.addEventListener(type, fn, opt); offs.push(() => target.removeEventListener(type, fn, opt));")
 cat = cat.replace('const act0 = S.act,', "const act0 = taskMood === 'eating' ? 'lick' : S.act,")

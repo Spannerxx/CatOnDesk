@@ -109,8 +109,26 @@ function createDockRig(THREE, {head, M, makeSausage, shapeSausage, AZ, ball, SEG
       paw.add(crease)
     }
   }
+  // Keep the last drawn face and ear transforms for picking after the live
+  // head returns to the full scene. Share geometry without duplicating it.
+  const surfaces = [], targets = []
+  head.traverse(node => {
+    if (node.isMesh && (node.material === M.head || node.material === M.ear)) {
+      surfaces.push(node)
+      targets.push(new THREE.Mesh(node.geometry, node.material))
+    }
+  })
+  const center = new THREE.Vector3()
   const position = new THREE.Vector3(), rotation = new THREE.Euler()
   return {
+    headSideAt(point, ray) {
+      if (tail.visible || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return 0
+      ray.setFromCamera(point, camera)
+      const [hit] = ray.intersectObjects(targets, false)
+      if (!hit) return 0
+      if (paws.visible && ray.intersectObject(paws, true)[0]?.distance < hit.distance) return 0
+      return point.x > center.x ? -1 : 1
+    },
     render(renderer, edge, w, h, t, reduced) {
       const side = edge === 'left' ? 1 : edge === 'right' ? -1 : 0
       const span = edge === 'top' ? 1.83 : side ? 2.12 : 1.09
@@ -143,6 +161,8 @@ function createDockRig(THREE, {head, M, makeSausage, shapeSausage, AZ, ball, SEG
         head.position.set(side * (.36 + .055*peek - width/2), side ? 0 : -span/2 + .026*peek, 0)
         head.rotation.set(.19, side*.09, -side*(1.12 + .055*peek), 'ZXY')
         renderer.render(scene, camera)
+        center.setFromMatrixPosition(head.matrixWorld).project(camera)
+        for (let i = 0; i < targets.length; i++) targets[i].matrixWorld.copy(surfaces[i].matrixWorld)
       } finally {
         parent.add(head)
         head.position.copy(position)
@@ -1091,7 +1111,9 @@ on('pointermove', e => { const r = stageEl.getBoundingClientRect(); S.pointer = 
   lastPointer = { x: e.clientX, y: e.clientY }; });
 // Only a press on the head is a pet: the eyes arch shut and the head leans into the hand for as long as it is held.
 const petRay = new THREE.Raycaster(), petAt = new THREE.Vector2();
-const onHeadAt = e => { if (!stageEl.contains(e.target) || (e.target.closest && e.target.closest('button, input, a'))) return 0; const r = renderer.domElement.getBoundingClientRect(); petAt.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); petRay.setFromCamera(petAt, camera);
+const onHeadAt = e => { if (!stageEl.contains(e.target) || (e.target.closest && e.target.closest('button, input, a'))) return 0; const r = renderer.domElement.getBoundingClientRect(); petAt.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); if (renderer.domElement.style.visibility === 'hidden' || !r.width || !r.height) return 0;
+  if (dockEdge) return dockRig.headSideAt(petAt, petRay);
+  petRay.setFromCamera(petAt, camera);
   const target = petRay.intersectObject(head, true).length ? head : handoff && handoff.old.root.visible && petRay.intersectObject(handoff.old.head, true).length ? handoff.old.head : null;
   if (!target) return 0; proj.setFromMatrixPosition(target.matrixWorld).project(camera); return petAt.x > proj.x ? -1 : 1; };
 on('pointerdown', e => { if (e.button !== 0 || handoff) return; const t = performance.now(), side = onHeadAt(e); wake(t); if (side) { S.pet = true; S.petSide = side; S.happyUntil = 1e15; return; }

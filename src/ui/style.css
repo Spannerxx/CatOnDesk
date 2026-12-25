@@ -32,6 +32,7 @@
 @media(max-width:560px){.ep-life-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.ep-memory{align-items:flex-start;flex-direction:column}}
 
 .ep-dock-art{display:block;overflow:hidden}
+.ep-dock-art .ep-eye,.ep-dock-art .ep-ears{transform-box:fill-box;transform-origin:center}
 .ep-hanging-tail{transform-origin:50px 0;animation:ep-sway 2.8s ease-in-out infinite alternate}
 @keyframes ep-sway{from{transform:rotate(-8deg)}to{transform:rotate(28deg)}}
-@media(prefers-reduced-motion:reduce){.ep-hanging-tail{animation:none}}
+@media(prefers-reduced-motion:reduce){.ep-dock-art *{animation:none!important;transition:none!important}}
