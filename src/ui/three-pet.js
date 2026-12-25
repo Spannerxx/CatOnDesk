@@ -67,10 +67,10 @@ export function mount3DPet(host, initial, onError, factory = create3DRenderer) {
     host.style.opacity = String(prefs.opacity ?? 1)
   }
   update(initial)
-  return { update, typingPulse,pointerInput, headAt:(x,y)=>api.headSideAt(x,y), releasePet:()=>api.releasePet(), dispose() { disposed=true;clearInterval(timer);unbind();unsubscribe();api.destroy() } }
+  return { update, typingPulse,pointerInput, motion:value=>api.motion?.(value),partAt:(x,y)=>api.partAt?.(x,y),headAt:(x,y)=>api.headSideAt(x,y), releasePet:()=>api.releasePet(), dispose() { disposed=true;clearInterval(timer);unbind();unsubscribe();api.destroy() } }
 }
 export function createThreeArt(React,h,Fallback) {
-  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue,dock=null}) {
+  return function ThreeArt({skin,mood='idle',size=200,prefs,onPet,companion,level=1,inputSource,cue,dock=null,motionRef}) {
     const host=React.useRef(null),control=React.useRef(null),headPress=React.useRef(false),[failed,setFailed]=React.useState(false)
     const latest=React.useRef({skin:skin.id,mood,prefs,companion,level,inputSource,cue,dock});latest.current={skin:skin.id,mood,prefs,companion,level,inputSource,cue,dock}
     React.useEffect(()=>{
@@ -78,11 +78,16 @@ export function createThreeArt(React,h,Fallback) {
       return ()=>{control.current?.dispose();control.current=null}
     },[])
     React.useLayoutEffect(()=>{control.current?.update(latest.current)},[skin.id,mood,prefs,companion,level,cue,dock])
+    React.useEffect(()=>{
+      if(!motionRef)return
+      motionRef.current=value=>control.current?.motion(value)
+      return ()=>{motionRef.current=null}
+    },[motionRef])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
     if(failed)return h(Fallback,{skin,mood,size,dock})
     return h('div',{className:'ep-three',ref:host,style:dock?{width:'100%',height:'100%'}:{width:size,height:size},'data-pet3d':true,'aria-label':skin.name,
-      onPointerDown:e=>{headPress.current=Boolean(control.current?.headAt(e.clientX,e.clientY));if(headPress.current){e.stopPropagation();host.current.setPointerCapture(e.pointerId)}},
+      onPointerDown:e=>{const part=control.current?.partAt(e.clientX,e.clientY);if(part)control.current.motion({kind:part});headPress.current=Boolean(control.current?.headAt(e.clientX,e.clientY));if(headPress.current){e.stopPropagation();host.current.setPointerCapture(e.pointerId)}},
       onPointerUp:e=>{const head=headPress.current;headPress.current=false;control.current?.releasePet();if(head){e.stopPropagation();onPet?.()}},onPointerCancel:()=>{headPress.current=false;control.current?.releasePet()},
     })
   }

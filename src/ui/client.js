@@ -80,18 +80,19 @@ export function createClient(React, CSS, version, catIcon) {
   function Floating() {
     const p = useProfile(); useLive()
     const [hover, setHover] = React.useState(false), [drag, setDrag] = React.useState(null), [size, setSize] = React.useState({ w: innerWidth, h: innerHeight })
-    const gesture = React.useRef(null)
+    const gesture = React.useRef(null),motionRef=React.useRef(null)
     React.useEffect(() => { const resize = () => setSize({ w: innerWidth, h: innerHeight }); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize) }, [])
     if (!p.visible || nativeConnected) return null
     const pos = drag || place(p.position, size.w, size.h, p.dock), mood = shownMood(), skin = SKINS.find(s => s.id === p.skin)
     const dock = !hover && !drag ? p.dock : null
     const view = dock ? dockViewport(dock,{...pos,width:164,height:228},{x:0,y:0,width:size.w,height:size.h}) : pos
     const start = e => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); gesture.current = { x: e.clientX, y: e.clientY, pos, dock, svgHead: Boolean(e.target.closest?.('.ep-head')), moved: false }; setHover(true) }
-    const move = e => { const g = gesture.current; if (!g) return; const dx = e.clientX-g.x, dy = e.clientY-g.y; if (Math.hypot(dx,dy)>5) g.moved = true; if (g.moved) setDrag({ x: g.pos.x+dx, y: g.pos.y+dy }) }
+    const move = e => { const g = gesture.current; if (!g) return; const dx = e.clientX-g.x, dy = e.clientY-g.y; if (Math.hypot(dx,dy)>5) g.moved = true; if (g.moved) {motionRef.current?.({kind:"hold",dx:dx-(g.last||0)});g.last=dx;setDrag({ x: g.pos.x+dx, y: g.pos.y+dy })} }
     const end = e => {
       const g = gesture.current
       if (!g) return
       gesture.current = null
+      motionRef.current?.({kind:"release"})
       if (g.moved) {
         const dx = e.clientX-g.x, dy = e.clientY-g.y
         store.update(p => ({ ...p, ...drop(g.pos.x+dx,g.pos.y+dy,size.w,size.h,{dx,dy}) }))
@@ -102,7 +103,7 @@ export function createClient(React, CSS, version, catIcon) {
     return h('aside', { className: 'ep-float', style: { left: view.x, top: view.y, width:view.width, height:view.height }, 'data-dock': p.dock, 'data-hidden': Boolean(dock), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
       h('button', {className:'ep-label ep-task-bubble',disabled:!selectTask(live.tasks),onClick:()=>openTask(selectTask(live.tasks).id)},selectTask(live.tasks)?.title || MOODS[mood][0]),
       h(Celebration),
-      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, dock, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
+      h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { motionRef.current?.({kind:"release"});gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, dock, motionRef, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
       h('div', { className: 'ep-menu' }, h('button', { onClick: () => interactPet('feed') }, '喂食'), h('button', { onClick: () => interactPet('play') }, '玩耍'), h('button', { onClick: () => store.update(p => ({ ...p, visible: false })) }, '收起')))
   }
   const emptyList = { ids: [], phase: 'pending' }, emptyStatus = new Map()
@@ -164,7 +165,7 @@ export function createClient(React, CSS, version, catIcon) {
         pending = true; controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 1500)
         try {
           const p = store.get(), t = totals(p)
-          const response = await fetch('http://127.0.0.1:19437/sync', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + requestKey }, body: JSON.stringify({ skin: p.skin, mood: shownMood(), level: t.level, points: t.points, running: live.running, waiting: live.waiting, prefs:p.prefs,companion:companionView(p,t.level),cue:idleCue,celebration:p.prefs.celebrations!==false&&celebration?.until>Date.now()?celebration:null, task:selectTask(live.tasks), ack }) })
+          const response = await fetch('http://127.0.0.1:19437/sync', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + requestKey }, body: JSON.stringify({ skin: p.skin, mood: shownMood(), level: t.level, points: t.points, running: live.running, waiting: live.waiting, prefs:{...p.prefs,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches},companion:companionView(p,t.level),cue:idleCue,celebration:p.prefs.celebrations!==false&&celebration?.until>Date.now()?celebration:null, task:selectTask(live.tasks), ack }) })
           if (!response.ok) throw Error('pair')
           const body = await response.json()
           if (stopped || requestKey!==nativeKey) return
@@ -243,7 +244,7 @@ export function createClient(React, CSS, version, catIcon) {
           h('label',null,'当前猫咪昵称 ',h('input',{value:nameDraft,maxLength:24,placeholder:'给猫咪起个名字',onFocus:()=>{nameEditing.current=true},onChange:e=>setNameDraft(e.target.value),onBlur:()=>{nameEditing.current=false;const name=nameDraft,id=p.skin;void store.update(p=>({...p,names:{...p.names,[id]:name}}))},onKeyDown:e=>{if(e.key==='Enter')e.currentTarget.blur()}})),
           h('p',null,h('label',null,h('input',{type:'checkbox',checked:p.visible,onChange:e=>{const visible=e.target.checked;void store.update(p=>({...p,visible}))}}),' 在 DSH 窗口内显示浮宠')),
           h('p',null,h('label',null,'键盘布局 ',h('select',{value:p.prefs.layout,onChange:e=>setPref('layout',e.target.value)},...['65','98','104'].map(value=>h('option',{key:value,value},value+' 键'))))),
-          ...[['keyboard','显示键盘'],['mouse','显示鼠标'],['idle','自然闲置动作：舔爪、伸懒腰、打哈欠'],['celebrations','任务完成时庆祝并显示成长记录'],['autoDesktop','下次打开 DSH 时自动启动桌宠'],['top','桌面伴侣始终置顶'],['passThrough','锁定桌面鼠标穿透（取消此项恢复交互）']].map(([id,name])=>h('p',{key:id},h('label',null,h('input',{type:'checkbox',checked:p.prefs[id],onChange:e=>setPref(id,e.target.checked)}),' '+name))),
+          ...[['keyboard','显示键盘'],['mouse','显示鼠标'],['wander','桌宠空闲时自由散步'],['chase','桌宠短距离追逐快速移动的鼠标'],['idle','自然闲置动作：舔爪、伸懒腰、打哈欠'],['celebrations','任务完成时庆祝并显示成长记录'],['autoDesktop','下次打开 DSH 时自动启动桌宠'],['top','桌面伴侣始终置顶'],['passThrough','锁定桌面鼠标穿透（取消此项恢复交互）']].map(([id,name])=>h('p',{key:id},h('label',null,h('input',{type:'checkbox',checked:p.prefs[id],onChange:e=>setPref(id,e.target.checked)}),' '+name))),
           h('label',null,'透明度 '+Math.round(p.prefs.opacity*100)+'%',h('input',{type:'range',min:25,max:100,value:Math.round(p.prefs.opacity*100),onChange:e=>setPref('opacity',Number(e.target.value)/100)})),
           h('p',{className:'ep-muted'},'按住猫头抚摸，拖动身体移动；头部与身体通过射线区分。页面内按键直接响应，原生桌宠的跨应用键盘响应可在托盘开启。')),
         tab === 'tasks' && h('div', null, h('h2', null, `DSH · ${status.running} 进行中 · ${status.waiting} 等待回答`), !status.tasks.length && h('p', null, label(status.mood)), ...status.tasks.map(task => h('div', { className: 'ep-task', key: task.id }, h('button',{onClick:()=>openTask(task.id)},task.title), h('span', { className: 'ep-chip' }, label(task.mood))))),

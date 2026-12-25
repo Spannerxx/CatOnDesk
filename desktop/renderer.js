@@ -69,6 +69,7 @@ draw(initial.snapshot)
 api.onSnapshot(draw)
 api.onTyping(()=>control?.typingPulse())
 api.onPointer(value=>control?.pointerInput(value))
+api.onMotion(value=>control?.motion(value))
 function showInputStatus(value){document.getElementById('input-status').textContent='键盘联动：'+(INPUT_LABELS[value?.status]||'未连接')+' · 点击连接'}
 showInputStatus(initial.input)
 api.onInputStatus(showInputStatus)
@@ -86,14 +87,35 @@ document.getElementById('close').addEventListener('click', () => api.close())
 // Head raycast pets; body pointer movement drags the native window.
 let pointer = null
 const pet=document.getElementById('pet')
-pet.addEventListener('pointerdown',e=>{if(e.button!==0)return;const head=Boolean(control ? control.headAt(e.clientX,e.clientY) : e.target.closest?.('.ep-head'));pointer={head};pet.setPointerCapture(e.pointerId);if(!head)api.drag('begin')})
-pet.addEventListener('pointermove',()=>{if(pointer&&!pointer.head)api.drag('move')})
-function release(){if(!pointer)return;if(pointer.head){control?.releasePet();api.action('pet')}else api.drag('end');pointer=null}
-pet.addEventListener('pointerup',release);pet.addEventListener('pointercancel',()=>{control?.releasePet();api.drag('end');pointer=null})
+pet.addEventListener('pointerdown',e=>{
+  if(e.button!==0||pointer)return
+  const head=Boolean(control?control.headAt(e.clientX,e.clientY):e.target.closest?.('.ep-head'))
+  const part=control?.partAt(e.clientX,e.clientY)
+  pointer={head,part,x:e.screenX,y:e.screenY,last:e.screenX,id:e.pointerId,moved:false}
+  pet.setPointerCapture(e.pointerId)
+  if(head)control?.motion({kind:part||'head'})
+  else api.drag('begin')
+})
+pet.addEventListener('pointermove',e=>{
+  if(!pointer||pointer.head||pointer.id!==e.pointerId)return
+  if(Math.hypot(e.screenX-pointer.x,e.screenY-pointer.y)>4)pointer.moved=true
+  if(pointer.moved){control?.motion({kind:'hold',dx:e.screenX-pointer.last});pointer.last=e.screenX}
+  api.drag('move')
+})
+function release(e,canceled=false){
+  if(!pointer||e?.pointerId!=null&&e.pointerId!==pointer.id)return
+  const {head,part,moved}=pointer
+  pointer=null
+  control?.releasePet()
+  control?.motion({kind:'release'})
+  if(!head)api.drag('end')
+  if(canceled||moved)return
+  if(!head&&part)control?.motion({kind:part})
+  if(head||part==='belly'||part==='tail')api.action('pet')
+}
+pet.addEventListener('pointerup',e=>release(e))
+for(const name of ['pointercancel','lostpointercapture'])pet.addEventListener(name,e=>release(e,true))
+window.addEventListener('blur',()=>release(null,true))
 window.addEventListener('beforeunload',()=>{clearTimeout(celebrationTimer);clearTimeout(invitationTimer);control?.dispose()})
-
-window.addEventListener('blur',()=>{control?.releasePet();api.drag('end');pointer=null})
-
-pet.addEventListener('lostpointercapture',()=>{if(pointer){control?.releasePet();api.drag('end');pointer=null}})
 
 document.getElementById('task-bubble').addEventListener('click',()=>api.openTask())

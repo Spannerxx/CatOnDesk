@@ -1,3 +1,4 @@
+import {createRoaming} from './roaming.js'
 import { powerMonitor, app, BrowserWindow, ipcMain, screen, clipboard, Tray, Menu, nativeImage, nativeTheme, shell } from 'electron'
 import { fileURLToPath } from 'node:url'
 import { createBridge } from './bridge.js'
@@ -39,7 +40,15 @@ else {
     win.webContents.on('will-navigate', e => e.preventDefault())
     ipcMain.handle('pet:init', () => ({ token: bridge.token, snapshot,input:inputState.snapshot() }))
     ipcMain.handle('pet:input-configure',(_,enabled)=>{if(typeof enabled!=='boolean')return;configureInput(enabled,true);return inputState.snapshot()})
-    pointerTimer=setInterval(()=>{if(win.isDestroyed())return;if(inputState.pointer(screen.getCursorScreenPoint(),win.getBounds()))win.webContents.send('pet:pointer',inputState.snapshot().pointer)},40)
+    const roaming=createRoaming(win,screen,()=>!selfTest&&!dragging&&!dock&&!hoverExpanded&&snapshot&&
+      Date.now()-snapshot.at<6000&&snapshot.mood==='idle'&&snapshot.prefs.idle&&!snapshot.prefs.reduced&&present(),
+      value=>win.webContents.send('pet:motion',value))
+    pointerTimer=setInterval(()=>{
+      if(win.isDestroyed())return
+      const cursor=screen.getCursorScreenPoint()
+      roaming.tick(cursor,snapshot?.prefs)
+      if(inputState.pointer(cursor,win.getBounds()))win.webContents.send('pet:pointer',inputState.snapshot().pointer)
+    },40)
     ipcMain.on('pet:action', (_, id) => { if (snapshot && Date.now()-snapshot.at < 6000) bridge.queue(id) })
     let dragging=null, hoverExpanded=false, dragMotion
     function expand(){
@@ -65,7 +74,7 @@ else {
       dragging=null;clearInterval(dragTimer);clearTimeout(timer);timer=setTimeout(snap,1600)
     }
     ipcMain.on('pet:drag',(_,phase)=>{
-      if(phase==='begin'){clearTimeout(timer);clearInterval(dragTimer);expand();hoverExpanded=false;dragging={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds()};dragTimer=setInterval(moveDrag,16)}
+      if(phase==='begin'){roaming.stop();clearTimeout(timer);clearInterval(dragTimer);expand();hoverExpanded=false;dragging={cursor:screen.getCursorScreenPoint(),bounds:win.getBounds()};dragTimer=setInterval(moveDrag,16)}
       else if(phase==='move')moveDrag()
       else if(phase==='end')finishDrag()
     })
@@ -75,7 +84,7 @@ else {
     ipcMain.on('pet:close', () => app.quit())
     ipcMain.on('pet:expand',expand)
     function snap(){
-      if(!win||win.isDestroyed()||dock||dragging)return
+      if(!win||win.isDestroyed()||dock||dragging||roaming.moving())return
       const bounds=win.getBounds(),result=docking(bounds,screen.getDisplayMatching(bounds),screen.getAllDisplays(),dragMotion)
       if(!result)return
       if(hoverExpanded){
@@ -89,9 +98,9 @@ else {
       dock=result.edge;expanded=result.expanded
       win.setBounds(result.hidden,false);win.webContents.send('pet:dock',dock)
     }
-    win.on('move',()=>{clearTimeout(timer);if(!dragging&&!selfTest)timer=setTimeout(snap,1600)})
+    win.on('move',()=>{clearTimeout(timer);if(!dragging&&!selfTest&&!roaming.moving())timer=setTimeout(snap,1600)})
     function recoverDisplay(){
-      finishDrag();clearTimeout(timer)
+      roaming.stop();finishDrag();clearTimeout(timer)
       if(!win||win.isDestroyed())return
       const bounds=dock&&expanded?expanded:win.getBounds()
       dock=null;expanded=null;hoverExpanded=false;dragMotion=undefined
@@ -124,7 +133,7 @@ else {
     function moveToDisplay(id){
       const display=screen.getAllDisplays().find(d=>d.id===id)
       if(!display)return
-      dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null;hoverExpanded=false;dragMotion=undefined
+      roaming.stop();dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null;hoverExpanded=false;dragMotion=undefined
       win.setBounds(placeOnDisplay(display),false);win.showInactive();win.webContents.send('pet:dock',null)
     }
     function refreshTray(){if(!tray||tray.isDestroyed())return;tray.setContextMenu(Menu.buildFromTemplate([

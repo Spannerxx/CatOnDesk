@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('petDesktop', {
   close: () => ipcRenderer.send('pet:close'),
   expand: () => ipcRenderer.send('pet:expand'),
   onSnapshot: fn => ipcRenderer.on('pet:snapshot', (_, value) => fn(value)),
+  onMotion: fn => ipcRenderer.on('pet:motion', (_, value) => fn(value)),
   onDock: fn => ipcRenderer.on('pet:dock', (_, value) => fn(value)),
   onTyping: fn => ipcRenderer.on('pet:typing', () => fn()),
   onPointer:fn=>ipcRenderer.on('pet:pointer',(_,value)=>fn(value)),

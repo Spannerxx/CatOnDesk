@@ -97,6 +97,12 @@ test('3D docking preserves aspect, reuses the face and restores the full scene',
   const draw=(width,height)=>{host.clientWidth=width;host.clientHeight=height;frame()}
   draw(220,202)
   const full=scene
+  for(const kind of ['wander','stop','chase','pounce','hold','release','tail','belly','chin']){
+    pet.motion({kind,duration:1000,direction:1,dx:12})
+    draw(220,202)
+    assert.equal(scene,full)
+    scene.traverse(node=>assert.ok(node.matrixWorld.elements.every(Number.isFinite)))
+  }
   let face
   for(const edge of [...edges,'left']){
     pet.setDock(edge)
