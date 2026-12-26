@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import {moduleSource} from './module-source.mjs'
 const root = new URL('../', import.meta.url)
 // DSH consumes a single module-loader script. Sources remain ordinary testable ESM.
-const sources = ['core/projection.js','core/usage.js','core/catalog.js','core/life.js','core/companion.js','core/progression.js','core/celebrations.js','core/director.js','core/status.js','core/tasks.js','core/store.js','core/host-store.js','core/remote-contract.js','ui/input-channel.js','ui/art.js','ui/renderer-runtime.js','ui/three-pet.js','ui/geometry.js','ui/life-panel.js','ui/usage-panel.js','ui/client.js']
+const sources = ['core/projection.js','core/usage.js','core/catalog.js','core/life.js','core/companion.js','core/progression.js','core/celebrations.js','core/director.js','core/status.js','core/tasks.js','core/store.js','core/host-store.js','core/remote-contract.js','ui/input-channel.js','ui/art.js','ui/renderer-runtime.js','ui/three-pet.js','ui/geometry.js','ui/life-panel.js','ui/usage-panel.js','ui/assistant.js','ui/client.js']
 let code = ''
 for (const file of sources) code += '\n// src/' + file + '\n' + moduleSource(await readFile(new URL('src/'+file, root), 'utf8'))
 const {version}=JSON.parse(await readFile(new URL('package.json',root),'utf8'))

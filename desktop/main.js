@@ -39,6 +39,7 @@ else {
     configureGlobalWindow(win,process.platform)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', e => e.preventDefault())
+    ipcMain.handle('pet:offer',(event,file)=>event.sender===win.webContents&&Boolean(snapshot&&Date.now()-snapshot.at<6000)&&bridge.offer(file))
     ipcMain.handle('pet:init', () => ({ token: bridge.token, snapshot,input:inputState.snapshot() }))
     ipcMain.handle('pet:input-configure',(_,enabled)=>{if(typeof enabled!=='boolean')return;configureInput(enabled,true);return inputState.snapshot()})
     const roaming=createRoaming(win,screen,()=>!selfTest&&!environment.tracking()&&!dragging&&!dock&&!hoverExpanded&&snapshot&&

@@ -7,3 +7,5 @@ main{position:relative;-webkit-app-region:no-drag;width:220px;height:202px}main 
 
 #invitation{position:absolute;top:34px;left:8px;right:8px;padding:5px 8px;border-radius:10px;background:#edf4eef2;color:#354c40;font:11px system-ui;text-align:center;pointer-events:none;z-index:3}#invitation[hidden],body[data-dock] #invitation{display:none}
 header[data-system]:not([data-system=""])::after{content:" · " attr(data-system);font-size:10px;color:#86511d}
+#draft{position:absolute;z-index:10;top:45px;left:6px;right:6px;padding:10px;border-radius:14px;border:1px solid #afc6bd;background:#eef9f4;overflow-wrap:anywhere;-webkit-app-region:no-drag}
+#draft p{max-height:62px;overflow:auto;margin:4px 0 10px}

@@ -42,3 +42,9 @@
 .ep-trend{display:grid;grid-template-columns:54px 1fr 127px;gap:12px;align-items:center;font-variant-numeric:tabular-nums;font-size:12px}.ep-trend .ep-bar{margin:6px 0}.ep-trend span:last-child{text-align:right}
 .ep-calendar-scroll{overflow:auto;padding:4px}.ep-calendar{display:grid;gap:3px;min-width:700px}.ep-usage .ep-calendar button{padding:0;border:0;border-radius:3px;aspect-ratio:1}.ep-usage .ep-calendar button[aria-pressed=true]{outline:2px solid #399e84;outline-offset:1px}
 .ep-usage input[type=number]{width:68px}.ep-usage .ep-muted{margin:10px 0}.ep-usage-today{font-size:13px;font-variant-numeric:tabular-nums}
+.ep-quick{position:fixed;right:18px;bottom:18px;width:min(480px,92vw);height:auto;max-height:85vh;z-index:2147483645;background:var(--dsw-alias-background-primary,Canvas);color:CanvasText;border-radius:20px;box-shadow:0 8px 44px #1234;pointer-events:auto}
+.ep-assistant textarea,.ep-assistant select,.ep-assistant input[type=search]{display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:10px;font:inherit;color:inherit;border:1px solid #99b7ae80;border-radius:12px;background:#8cbbaa12;resize:vertical}
+.ep-assistant img{max-width:45%;max-height:145px;object-fit:contain;border-radius:10px}
+.ep-assistant .ep-row,.ep-assistant .ep-memory,.ep-assistant .ep-task{flex-wrap:wrap;overflow-wrap:anywhere;gap:8px}
+.ep-assistant button[aria-pressed=true]{background:#287259;color:white}
+.ep-assistant input[type=file]{max-width:200px}

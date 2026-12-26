@@ -1,3 +1,4 @@
+import {createAssistant,assistantFile} from './assistant.js'
 import {createUsagePanel,watchPresence} from './usage-panel.js'
 import {usageDuration} from '../core/usage.js'
 import {createIdleDirector} from '../core/director.js'
@@ -18,6 +19,8 @@ import {createInputChannel,INPUT_LABELS} from './input-channel.js'
 import { drop, place, dockViewport } from './geometry.js'
 export function createClient(React, CSS, version, catIcon) {
   const h = React.createElement, VectorArt = createArt(h), PetArt = createThreeArt(React,h,VectorArt), LifePanel=createLifePanel(React,h)
+  const Assistant=createAssistant(React,h)
+  const currentTasks=()=>live.tasks
   const UsagePanel=createUsagePanel(React,h)
   let todayUsage={},nativePresent=false,breakUntil=0
   let local
@@ -77,12 +80,12 @@ export function createClient(React, CSS, version, catIcon) {
     if(store.get().prefs.celebrations!==false&&celebration?.until>Date.now())return 'happy'
     return reaction?.until > Date.now() ? reaction.mood : live.mood
   }
-  function Floating() {
+  function Floating({quick,setQuick}) {
     const p = useProfile(); useLive()
     const [hover, setHover] = React.useState(false), [drag, setDrag] = React.useState(null), [size, setSize] = React.useState({ w: innerWidth, h: innerHeight })
     const gesture = React.useRef(null),motionRef=React.useRef(null)
     React.useEffect(() => { const resize = () => setSize({ w: innerWidth, h: innerHeight }); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize) }, [])
-    if (!p.visible || nativeConnected) return null
+    if (!quick&&(!p.visible || nativeConnected)) return null
     const pos = drag || place(p.position, size.w, size.h, p.dock), mood = shownMood(), skin = SKINS.find(s => s.id === p.skin)
     const dock = !hover && !drag ? p.dock : null
     const view = dock ? dockViewport(dock,{...pos,width:164,height:228},{x:0,y:0,width:size.w,height:size.h}) : pos
@@ -100,8 +103,11 @@ export function createClient(React, CSS, version, catIcon) {
       setDrag(null)
       setHover(Boolean(g.dock && !g.moved))
     }
-    return h('aside', { className: 'ep-float', style: { left: view.x, top: view.y, width:view.width, height:view.height }, 'data-dock': p.dock, 'data-hidden': Boolean(dock), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
-      h('button', {className:'ep-label ep-task-bubble',disabled:!selectTask(live.tasks),onClick:()=>openTask(selectTask(live.tasks).id)},selectTask(live.tasks)?.title || MOODS[mood][0]),
+    if(quick)return h('section',{className:'ep-root ep-quick',role:'dialog','aria-label':'快捷对话'},
+      h(Assistant,{ctx:hostContext,tasks:live.tasks,currentTasks,openTask,initialFile:quick.file,onClose:()=>setQuick(null)}))
+    return h('aside', { onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();e.stopPropagation();try{setQuick({file:assistantFile(e.dataTransfer.files)})}catch(error){tell(error.message)}},
+      className: 'ep-float', style: { left: view.x, top: view.y, width:view.width, height:view.height }, 'data-dock': p.dock, 'data-hidden': Boolean(dock), onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setHover(false) }, 'aria-label': 'DSH 宠物 / DSH pet' },
+      h('button', {className:'ep-label ep-task-bubble',onClick:()=>selectTask(live.tasks)?openTask(selectTask(live.tasks).id):setQuick({})},selectTask(live.tasks)?.title || '快捷对话'),
       h(Celebration),
       h('div', { role:'button',tabIndex:0,className: 'ep-handle', title: '点击摸摸，拖动到边缘隐藏 / Click to pet, drag to dock', onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: () => { motionRef.current?.({kind:"release"});gesture.current = null; setDrag(null) }, onKeyDown: e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); interactPet('pet') } } }, h(PetArt, { skin, mood, dock, motionRef, size: 164, prefs:p.prefs,inputSource:inputChannel,companion:companionView(p,totals(p).level),cue:idleCue,level:totals(p).level,onPet:()=>interactPet('pet') })),
       h('div', { className: 'ep-menu' }, h('button', { onClick: () => interactPet('feed') }, '喂食'), h('button', { onClick: () => interactPet('play') }, '玩耍'), h('button', { onClick: () => store.update(p => ({ ...p, visible: false })) }, '收起')))
@@ -109,6 +115,9 @@ export function createClient(React, CSS, version, catIcon) {
   const emptyList = { ids: [], phase: 'pending' }, emptyStatus = new Map()
   const fallbackList = selector => selector(emptyList), fallbackStatus = selector => selector(emptyStatus)
   function Watcher(props) {
+    const [quick,setQuick]=React.useState(null)
+    const openDraft=React.useRef(null)
+    openDraft.current=quick
     const list = (props.useSessions || fallbackList)(s => s), statuses = (props.useSessionStatus || fallbackStatus)(s => s)
     const available = Boolean(props.useSessions && props.useSessionStatus)
     React.useEffect(()=>{
@@ -171,6 +180,17 @@ export function createClient(React, CSS, version, catIcon) {
           if (stopped || requestKey!==nativeKey) return
           if(body.version!==version){nativeConnected=false;nativeKey='';keyboardState='unavailable';inputChannel.reset();nativeState='桌宠与插件版本不一致，请使用同版本完整包';return}
           nativeConnected=true;nativePresent=body.present===true;nativeState = '已连接 / Connected';if(notice==='自动连接中…'||notice==='正在启动…')notice=''
+          if(body.draft&&!openDraft.current&&/^[a-f0-9-]{36}$/.test(body.draft.id)){
+            const {name,type,id}=body.draft
+            const draft=await fetch('http://127.0.0.1:19437/draft/'+id,{method:'POST',headers:{Authorization:'Bearer '+requestKey},signal:controller.signal})
+            if(draft.ok){
+              const blob=await draft.blob()
+              if(!stopped&&requestKey===nativeKey&&!openDraft.current){
+                const file=name?new File([blob],name,{type}):null
+                setQuick({file})
+              }
+            }
+          }
           for (const item of body.actions || []) if (!ack.includes(item.id)) { if(item.action==='open-task')await openTask(item.sessionId);else if(ACTIONS[item.action])await action(item.action,'desktop:'+item.id);ack.push(item.id) }
           ack = ack.slice(-100)
         } catch { if(!stopped && requestKey===nativeKey){nativeConnected=false;nativeState = '连接失败：检查桌面伴侣与配对码 / Check companion and pairing code'} }
@@ -179,7 +199,7 @@ export function createClient(React, CSS, version, catIcon) {
       const timer = setInterval(sync, 2000)
       return () => { stopped = true; clearInterval(timer); controller?.abort() }
     }, [])
-    return h(React.Fragment, null, h('style', null, CSS), h(Floating))
+    return h(React.Fragment, null, h('style', null, CSS), h(Floating,{quick,setQuick}))
   }
   function Panel() {
     const p = useProfile(), status = useLive(), t = totals(p), mood = shownMood()
@@ -212,7 +232,7 @@ export function createClient(React, CSS, version, catIcon) {
 
       h('div', { className: 'ep-notice', role: 'status' }, !store.persisted() ? ('宿主成长存储尚未连接：'+store.error()) : notice || '成长规则：每 1000 Token +2 XP · 手工输入 +12 · 对话轮次 +8 · 工具调用 +2'),
       h('div', { className: 'ep-stats' }, ...[['Token',p.metrics.tokens],['手工输入 / Inputs',p.metrics.inputs],['对话轮次 / Turns',p.metrics.turns],['宠物互动 / Interactions',p.interactions]].map(([name,value]) => h('div', { key: name }, h('strong', null, (value || 0).toLocaleString()), name))),
-      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','任务 / Tasks'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
+      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','AI 助手与任务'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
       h('section', { className: 'ep-card', id: 'ep-content', role: 'tabpanel', 'aria-labelledby': 'ep-tab-'+tab },
         tab==='usage'&&h(UsagePanel,{profile:p,transport,setPref,focus:focusButton}),
         tab==='life'&&h(LifePanel,{profile:p,tasks:status.tasks,command:async(action,payload)=>{const result=await store.command(action,payload);if(result.mood){reaction={mood:result.mood,until:Date.now()+3200};live={...live};publish()}return result}}),
@@ -247,7 +267,7 @@ export function createClient(React, CSS, version, catIcon) {
           ...[['keyboard','显示键盘'],['mouse','显示鼠标'],['followWindow','跳上前台窗口顶边并跟随窗口'],['avoid','避让快速移近的鼠标'],['hideFullscreen','当前屏幕全屏时自动隐藏'],['systemHints','显示电源、离线和系统负载提示'],['wander','桌宠空闲时自由散步'],['chase','桌宠短距离追逐快速移动的鼠标'],['idle','自然闲置动作：舔爪、伸懒腰、打哈欠'],['celebrations','任务完成时庆祝并显示成长记录'],['autoDesktop','下次打开 DSH 时自动启动桌宠'],['top','桌面伴侣始终置顶'],['passThrough','锁定桌面鼠标穿透（取消此项恢复交互）']].map(([id,name])=>h('p',{key:id},h('label',null,h('input',{type:'checkbox',checked:p.prefs[id],onChange:e=>setPref(id,e.target.checked)}),' '+name))),
           h('label',null,'透明度 '+Math.round(p.prefs.opacity*100)+'%',h('input',{type:'range',min:25,max:100,value:Math.round(p.prefs.opacity*100),onChange:e=>setPref('opacity',Number(e.target.value)/100)})),
           h('p',{className:'ep-muted'},'按住猫头抚摸，拖动身体移动；头部与身体通过射线区分。页面内按键直接响应，原生桌宠的跨应用键盘响应可在托盘开启。')),
-        tab === 'tasks' && h('div', null, h('h2', null, `DSH · ${status.running} 进行中 · ${status.waiting} 等待回答`), !status.tasks.length && h('p', null, label(status.mood)), ...status.tasks.map(task => h('div', { className: 'ep-task', key: task.id }, h('button',{onClick:()=>openTask(task.id)},task.title), h('span', { className: 'ep-chip' }, label(task.mood))))),
+        tab === 'tasks' && h(Assistant,{ctx:hostContext,tasks:status.tasks,currentTasks,openTask}),
         tab === 'growth' && h('div', null, h('h2', null, '等级与积分 / Growth ledger'), h('p', null, '等级经验不会因消费减少。皮肤达到等级后，用积分永久兑换。最高 100 级。'), h('p', null, '积分：每 5000 Token +1，输入 +3，对话 +2，每 5 次工具 +1；互动另计。'), ...FEATURES.map(f => h('p', { key: f.id }, `Lv.${f.level} · ${f.name} / ${f.en} · ${t.level >= f.level ? '已解锁' : '未解锁'}`)), h('h2', null, '最近互动 / Recent transactions'), ...p.recent.slice().reverse().map((row,i) => h('div', { className: 'ep-task', key: i }, h('span', null, new Date(row.at).toLocaleTimeString()+' · '+row.label), h('span', null, `+${row.xp} XP / ${row.points >= 0 ? '+' : ''}${row.points}✦`)))),
         tab === 'desktop' && h('div', null, h('h2', null, '原生桌面伴侣 / Native desktop companion'),button('一键启动并连接桌宠',()=>{void launchDesktop()}), h('p',{role:'status'},'跨应用键盘：'+INPUT_LABELS[keyboardState]),button('开启 / 重新连接键盘联动',()=>{void configureKeyboard()}), h('p', null, '点击一键启动后自动连接。鼠标在其他应用上移动也会联动；键盘状态会显示在这里，Mac 首次需要输入监控授权。'), h('p', { className: 'ep-muted' }, '全局桌宠可以拖出 DSH，跨屏移动，在其他应用和 Mac 桌面空间显示。连接成功后自动收起窗口内浮宠；管理面板保留预览。'), h('div', { className: 'ep-row' }, h('input', { type: 'password', value: pair, onChange: e => setPair(e.target.value), placeholder: '配对码 / Pairing code', 'aria-label': '桌面伴侣配对码', autoComplete: 'off' }), button('连接 / Connect', () => { nativeKey = pair.trim(); setPair(''); tell('正在连接桌面伴侣 / Connecting companion') }), button('断开 / Disconnect', () => { nativeKey = ''; nativeConnected=false; keyboardState='unavailable';inputChannel.reset();nativeState = '未连接 / Disconnected'; tell(nativeState) })), h('p', { role: 'status' }, nativeState))),
       h('p', { className: 'ep-muted' }, '仅统计 DSH 已发布的会话投影；Token 使用模型实际报告的输入与输出总量。旧版额外经验自动迁移。成长统一保存在 DSH 宿主，清理浏览器不影响已迁移的数据。'))

@@ -72,3 +72,22 @@ test('native companion receives normalized furnishing, coat, habit and cue views
   assert.equal(snapshot.cue,null)
  }finally{await bridge.close()}
 })
+test('paired desktop transfers a local draft once, without paths, and cannot replace pending files',async()=>{
+ const bridge=createBridge(()=>{},0),port=await bridge.listen(),url='http://127.0.0.1:'+port
+ const headers={Authorization:'Bearer '+bridge.token}
+ try{
+  const file={name:'报告.txt',data:new Uint8Array([11,10]),type:'text/plain'}
+  assert.equal(bridge.offer({...file,name:'../a'}),false)
+  assert.equal(bridge.offer(file),true)
+  assert.equal(bridge.offer(null),false)
+  const {draft}=await (await fetch(url+'/sync',{method:'POST',headers,body:JSON.stringify({skin:'mint',mood:'idle',level:1})})).json()
+  assert.equal(draft.name,file.name)
+  assert.equal(draft.data,undefined)
+  const path=url+'/draft/'+draft.id
+  assert.equal((await fetch(path,{method:'POST'})).status,401)
+  const result=await fetch(path,{method:'POST',headers})
+  assert.deepEqual(new Uint8Array(await result.arrayBuffer()),file.data)
+  assert.equal((await fetch(path,{method:'POST',headers})).status,404)
+  assert.equal(bridge.offer(null),true)
+ }finally{await bridge.close()}
+})

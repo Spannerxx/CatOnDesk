@@ -120,3 +120,37 @@ window.addEventListener('blur',()=>release(null,true))
 window.addEventListener('beforeunload',()=>{clearTimeout(celebrationTimer);clearTimeout(invitationTimer);control?.dispose()})
 
 document.getElementById('task-bubble').addEventListener('click',()=>api.openTask())
+
+// A drop alone does not read file contents. Transfer only after a local click.
+const draftPanel=document.getElementById('draft'),previewButton=document.getElementById('preview')
+let dropped=null,draftTimer
+function draftNotice(message,file=null){
+  clearTimeout(draftTimer)
+  dropped=file
+  draftPanel.querySelector('p').textContent=message
+  previewButton.hidden=!file
+  draftPanel.hidden=false
+  draftTimer=setTimeout(discardDrop,file?60000:5000)
+}
+function discardDrop(){clearTimeout(draftTimer);dropped=null;draftPanel.hidden=true}
+window.addEventListener('dragover',e=>e.preventDefault())
+window.addEventListener('drop',e=>{
+  e.preventDefault()
+  api.expand()
+  const files=e.dataTransfer.files
+  if(files.length!==1||!files[0].size||files[0].size>20*1024*1024)return draftNotice('请拖入一个不超过 20 MB 的非空文件')
+  draftNotice(files[0].name,files[0])
+})
+async function transferDraft(file){
+  previewButton.disabled=true
+  try{
+    const item=file?{name:file.name,type:file.type,data:new Uint8Array(await file.arrayBuffer())}:null
+    if(file&&dropped!==file)return
+    const queued=await api.offer(item)
+    draftNotice(queued?'请切回 DSH 查看草稿，确认后再发送。':'请检查 DSH 连接，或先处理上一份草稿。')
+  }catch{draftNotice('草稿传递失败，请重试。')}
+  finally{previewButton.disabled=false}
+}
+previewButton.onclick=()=>transferDraft(dropped)
+document.getElementById('cancel').onclick=discardDrop
+document.getElementById('ask').onclick=()=>transferDraft(null)

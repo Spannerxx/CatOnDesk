@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('petDesktop', {
+  offer:file=>ipcRenderer.invoke('pet:offer',file),
   init: () => ipcRenderer.invoke('pet:init'),
   action: id => ipcRenderer.send('pet:action', id),
   drag: phase => ipcRenderer.send('pet:drag',phase),
