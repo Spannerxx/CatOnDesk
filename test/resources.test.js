@@ -114,3 +114,30 @@ test('deleted shared file needs explicit republishing and disconnect stops write
  a.sync.stop();a.name('private');await a.sync.tick()
  assert.ok(!dir.read().includes('private'))
 })
+test('disconnect while reading a sync folder prevents late writes',async t=>{
+ const a=device(t),dir=sharedFolder(),lookup=Promise.withResolvers()
+ let writes=0
+ dir.getFileHandle=async(_,opts)=>{if(opts?.create)writes++;return lookup.promise}
+ const pending=a.sync.connect(dir)
+ a.sync.stop()
+ lookup.reject(new DOMException('missing','NotFoundError'))
+ await pending
+ assert.equal(writes,0)
+ assert.equal(a.sync.get().connected,false)
+})
+test('another device changing the file between read and write cannot be overwritten',async t=>{
+ const a=device(t),dir=sharedFolder()
+ await a.sync.connect(dir)
+ a.name('local')
+ const open=dir.getFileHandle
+ const next=JSON.parse(dir.read())
+ next.names.mint='another-device'
+ dir.getFileHandle=async(name,options)=>{
+  if(options?.create)dir.set(JSON.stringify(next))
+  return open(name,options)
+ }
+ await a.sync.tick()
+ assert.equal(JSON.parse(dir.read()).names.mint,'another-device')
+ assert.equal(a.get().names.mint,'local')
+ assert.equal(a.sync.get().connected,false)
+})

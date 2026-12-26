@@ -126,3 +126,9 @@ test('stale tools from an idle session cannot make another thinking session appe
  statuses.get('a').running=true
  assert.equal(summarize(list,statuses,true,100000).mood,'coding')
 })
+test('in-flight attempt keys from an existing checkpoint remain compatible across upgrade',()=>{
+ const checkpoint=stateSchema.parse({seq:10,tokens:100,attempts:{'undefined:undefined:0':100}})
+ const next=fold(checkpoint,event('assistant/message',{usage:{inputTokens:90}},11))
+ assert.equal(next.tokens,90)
+ assert.equal(next.tokenDelta,-10)
+})

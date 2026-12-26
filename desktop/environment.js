@@ -32,7 +32,7 @@ export function jumpFrame(from,to,t,area){
     y:Math.round(from.y+(to.y-from.y)*k-42*Math.sin(Math.PI*p))},area)
 }
 export function createEnvironment(win,screen,net,monitor,move,clock=Date.now,launch=spawn){
-  let jump=null
+  let jump=null,revealUntil=0
   function reset(){track=false;jump=null;prior=null}
   let child=null,rect=null,autoHidden=false,track=false,pausedUntil=0,prior=null,previousCpu=null,wasBusy=false
   let nextRetry=0,lastSystem=0,lastMessage=''
@@ -41,12 +41,12 @@ export function createEnvironment(win,screen,net,monitor,move,clock=Date.now,lau
     child=null;rect=null;reset();old?.stdin.end()
   }
   function start(){
-    if(child||Date.now()<nextRetry)return
+    if(child||clock()<nextRetry)return
     const path=fileURLToPath(new URL('./native/bin/window-monitor'+(process.platform==='win32'?'.exe':''),import.meta.url))
     const proc=launch(path,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','ignore']})
     let buffer=''
     child=proc
-    const done=()=>{if(child===proc){nextRetry=Date.now()+30000;stop()}}
+    const done=()=>{if(child===proc){nextRetry=clock()+30000;stop()}}
     proc.once('error',done);proc.once('exit',done);proc.stdin.on('error',()=>{})
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data',s=>{
@@ -81,12 +81,19 @@ export function createEnvironment(win,screen,net,monitor,move,clock=Date.now,lau
     else if(child)stop()
     const b=win.getBounds(),display=screen.getDisplayMatching(b)
     const full=prefs.hideFullscreen&&coversDisplay(rect,display.bounds)
-    if(!blocked&&full&&now>=pausedUntil&&win.isVisible()){autoHidden=true;win.hide()}
+    if(!full)revealUntil=0
+    if(!blocked&&full&&now>=revealUntil&&win.isVisible()){autoHidden=true;win.hide()}
     if(!blocked&&!full&&autoHidden){autoHidden=false;win.showInactive()}
     track=false
     const last=prior;prior=cursor
     if(blocked||docked||!win.isVisible()||prefs.reduced){jump=null;return}
+    const target=prefs.followWindow&&rect&&!win.isFocused()&&screen.getDisplayMatching(rect).id===display.id
+      ?perchBounds(rect,b,display.workArea):null
     if(jump){
+      if(jump.kind==='followWindow'){
+        if(!target){jump=null;return}
+        jump.to=target
+      }
       if(!prefs[jump.kind]){jump=null;return}
       const t=(now-jump.at)/jump.ms
       track=true
@@ -102,14 +109,15 @@ export function createEnvironment(win,screen,net,monitor,move,clock=Date.now,lau
     }
     const away=prefs.avoid&&awayFromPointer(cursor,last,b,display.workArea)
     if(away){pausedUntil=now+8000;begin(away,'avoid',280);return}
-    if(!prefs.followWindow||!rect||win.isFocused())return
-    const other=screen.getDisplayMatching(rect)
-    if(other.id!==display.id)return
-    const target=perchBounds(rect,b,other.workArea)
     if(!target)return
     track=true
     if(Math.hypot(b.x-target.x,b.y-target.y)>90)begin(target,'followWindow',400)
     else if(b.x!==target.x||b.y!==target.y)move(target,false)
   }
-  return {tick,stop,reset,tracking:()=>track,manual(){pausedUntil=clock()+15000;reset();autoHidden=false}}
+  return {tick,stop,reset,tracking:()=>track,manual(reveal=false){
+    pausedUntil=clock()+15000
+    revealUntil=reveal?pausedUntil:0
+    reset()
+    autoHidden=false
+  }}
 }

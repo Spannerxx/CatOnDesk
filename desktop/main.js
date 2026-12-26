@@ -31,7 +31,7 @@ else {
     powerMonitor.on('suspend',()=>{suspended=true})
     powerMonitor.on('resume',()=>{suspended=false})
     const present=()=>Boolean(win&&!win.isDestroyed()&&win.isVisible()&&!win.isMinimized()&&!locked&&!suspended&&powerMonitor.getSystemIdleState(300)==='active')
-    bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },selfTest?0:19437,{version:app.getVersion(),present,input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){expand();win.showInactive()}}})
+    bridge = createBridge(value => { snapshot = value; if(win && !win.isDestroyed()){win.setAlwaysOnTop(value.prefs.top,'floating');win.setIgnoreMouseEvents(value.prefs.passThrough,{forward:true});win.webContents.send('pet:snapshot', value)} },selfTest?0:19437,{version:app.getVersion(),present,input:()=>inputState.snapshot(),configureInput,show:()=>{if(win&&!win.isDestroyed()){environment.manual(true);expand();win.showInactive()}}})
     const port=await bridge.listen()
     const initialDisplay=screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     win = new BrowserWindow({ ...placeOnDisplay(initialDisplay), transparent: true, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, webPreferences: { preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)), contextIsolation: true, nodeIntegration: false, sandbox: true } })
@@ -144,11 +144,11 @@ else {
     function moveToDisplay(id){
       const display=screen.getAllDisplays().find(d=>d.id===id)
       if(!display)return
-      environment.manual();roaming.stop();dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null;hoverExpanded=false;dragMotion=undefined
+      environment.manual(true);roaming.stop();dragging=null;clearInterval(dragTimer);clearTimeout(timer);dock=null;expanded=null;hoverExpanded=false;dragMotion=undefined
       win.setBounds(placeOnDisplay(display),false);win.showInactive();win.webContents.send('pet:dock',null)
     }
     function refreshTray(){if(!tray||tray.isDestroyed())return;tray.setContextMenu(Menu.buildFromTemplate([
-      {label:'显示宠物',click:()=>{environment.manual();win.show();expand()}},
+      {label:'显示宠物',click:()=>{environment.manual(true);win.show();expand()}},
       {label:'隐藏宠物',click:()=>{environment.manual();win.hide()}},
       {label:'恢复到当前屏幕',click:()=>moveToDisplay(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id)},
       {label:'移动到显示器',submenu:displayChoices(screen.getAllDisplays()).map(d=>({label:d.label,click:()=>moveToDisplay(d.id)}))},

@@ -8,7 +8,12 @@ export function normalizeUsage(raw) {
     days[day]=Object.fromEntries(usageFields.filter(k=>number(row?.[k])).map(k=>[k,number(row[k])]))
   }
   const seq=Object.fromEntries(Object.entries(raw?.seq||{}).filter(([id,n])=>id.length<=160&&Number.isSafeInteger(n)).slice(-2000))
-  return {days,seq}
+  // Only the current attempt of each active session needs a correction target.
+  const pending=Object.fromEntries(Object.entries(raw?.pending||{}).filter(([id,row])=>
+    Object.hasOwn(seq,id)&&typeof row?.key==='string'&&row.key.length<=64&&
+    typeof row.day==='string'&&Object.hasOwn(days,row.day)&&Number.isSafeInteger(row.amount)&&row.amount>0
+  ).map(([id,{day,key,amount}])=>[id,{day,key,amount}]))
+  return {days,seq,pending}
 }
 export function mergeUsage(current,backup) {
   const old=normalizeUsage(backup)
@@ -30,13 +35,28 @@ export function recordEvent(usage,at,id,event) {
   delete usage.seq[id]
   Object.defineProperty(usage.seq,id,{value:event.seq,enumerable:true,configurable:true})
   if(event.type==='turn/end'){
+    delete usage.pending[id]
     addUsage(usage,at,'turns')
     if(event.reason==='completed')addUsage(usage,at,'completed')
     if(event.reason==='error')addUsage(usage,at,'errors')
   }
   if(event.type==='user/message'&&event.manual)addUsage(usage,at,'inputs')
   if(event.type==='tool/call')addUsage(usage,at,'calls')
-  if(event.type.startsWith('assistant/')&&Number.isSafeInteger(event.tokenDelta))addUsage(usage,at,'tokens',event.tokenDelta)
+  if(event.type.startsWith('assistant/')&&Number.isSafeInteger(event.tokenDelta)){
+    const key=event.key??''
+    const prior=Object.hasOwn(usage.pending,id)?usage.pending[id]:null
+    const same=prior?.key===key
+    const day=same?prior.day:usageDay(at)
+    const recorded=same?prior.amount:0
+    const delta=Math.max(-recorded,event.tokenDelta)
+    if(delta){
+      const row=usage.days[day]??={}
+      row.tokens=number((row.tokens||0)+delta)
+    }
+    delete usage.pending[id]
+    const amount=number(recorded+delta)
+    if(amount)Object.defineProperty(usage.pending,id,{value:{day,key,amount},enumerable:true,configurable:true})
+  }
 }
 const lease=12500
 // Keep leases in memory. Each transaction settles the union of all windows

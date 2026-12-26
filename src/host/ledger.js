@@ -136,6 +136,7 @@ export function createLedger(table,clock=Date.now,random=Math.random) {
     }
     if(requestId&&RECEIPT_ACTIONS.has(action))receipts=[...receipts,{id:requestId,error:error||null,mood:mood||null}].slice(-256)
     if(profile.prefs.trackUsage&&['interact','game-hit'].includes(action)&&profile.interactions>initialInteractions)addUsage(usage,now,'interactions',1)
+    if(!profile.prefs.trackUsage)usage.pending={}
     const next={profile,migrated,receipts,backupKey,game,usage}
     if(JSON.stringify(next)!==JSON.stringify(saved))await table.put('owner',next)
     presence=profile.prefs.trackUsage?nextPresence:{at:now,sources:new Map()}

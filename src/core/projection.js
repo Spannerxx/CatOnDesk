@@ -12,6 +12,10 @@ export const stateSchema = { parse(v) {
   for (const k of ['pending','attempts']) if (v[k] && typeof v[k] === 'object' && !Array.isArray(v[k])) s[k] = Object.fromEntries(Object.entries(v[k]).filter(([,val]) => k === 'pending' ? typeof val === 'string' : Number.isSafeInteger(val) && val >= 0))
   return s
 } }
+export function attemptKey(data,retry){
+  // Match the identity stored by existing DSH checkpoints, including missing indices.
+  return `${data?.turn}:${data?.step}:${retry}`
+}
 export function fold(input, event) {
   if (Number.isSafeInteger(event.seq) && event.seq <= input.seq) return input
   let s = { ...input, tokenDelta:0, seq: Number.isSafeInteger(event.seq) ? event.seq : input.seq }
@@ -36,7 +40,7 @@ export function fold(input, event) {
     if (usage) {
       // Cache tokens can be a subset of input: never add them a second time.
       const total = number(usage.inputTokens) + number(usage.outputTokens)
-      const key = `${d.turn}:${d.step}:${s.retry}`
+      const key = attemptKey(d,s.retry)
       const old = s.attempts[key] || 0
       s = { ...s, tokenDelta:total-old, tokens: Math.max(0, s.tokens + total - old), attempts: { ...s.attempts, [key]: total } }
     }

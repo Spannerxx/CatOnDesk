@@ -91,3 +91,25 @@ test('paired desktop transfers a local draft once, without paths, and cannot rep
   assert.equal(bridge.offer(null),true)
  }finally{await bridge.close()}
 })
+
+test('20 MiB maximum draft is delivered byte-for-byte to just one paired window',async()=>{
+  const bridge=createBridge(()=>{},0)
+  const origin='http://127.0.0.1:'+await bridge.listen()
+  const headers={Authorization:'Bearer '+bridge.token}
+  const size=20*1024*1024
+  const bytes=new Uint8Array(size+1)
+  for(let i=0;i<size;i+=4096)bytes[i]=(i/4096)%251
+  bytes[size-1]=137
+  const name='模拟数据.csv',type='text/csv'
+  try{
+    assert.equal(bridge.offer({name,type,data:bytes}),false)
+    const data=bytes.subarray(0,size)
+    assert.equal(bridge.offer({name,type,data}),true)
+    const {draft}=await (await fetch(origin+'/sync',{method:'POST',headers,body:JSON.stringify({skin:'mint',mood:'idle',level:1})})).json()
+    const responses=await Promise.all(Array.from({length:4},()=>fetch(origin+'/draft/'+draft.id,{method:'POST',headers})))
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,404,404,404])
+    const received=Buffer.from(await responses.find(r=>r.ok).arrayBuffer())
+    assert.equal(received.length,size)
+    assert.ok(received.equals(data))
+  }finally{await bridge.close()}
+})

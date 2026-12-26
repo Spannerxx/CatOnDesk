@@ -1,7 +1,7 @@
 import {normalizeUsage} from './src/host/usage.js'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
-import {initialState,stateSchema,fold,viewOf} from './src/core/projection.js'
+import {initialState,stateSchema,fold,viewOf,attemptKey} from './src/core/projection.js'
 import {normalizeProfile} from './src/core/progression.js'
 import {createLedger} from './src/host/ledger.js'
 import {createLauncher} from './src/host/launcher.js'
@@ -36,6 +36,6 @@ export async function apply(ctx){
  ctx.on('session/event',(session,event)=>{
   if(!['user/message','assistant/message','assistant/attempt','tool/call','turn/end'].includes(event.type))return
   const state=projection.stateOf(session)
-  if(state)void ledger.call('sync',{snapshots:[[session.id,viewOf(state)]],statEvent:state.seq===event.seq?{type:event.type,seq:event.seq,reason:event.data?.reason?.kind,manual:event.data?.source?.kind==='user',tokenDelta:state.tokenDelta}:null,liveTurn:event.type==='turn/end'&&state.seq===event.seq?event.data?.reason?.kind:null}).catch(error=>ctx.logger.warn('emotion-pet: account update failed: %s',String(error)))
+  if(state)void ledger.call('sync',{snapshots:[[session.id,viewOf(state)]],statEvent:state.seq===event.seq?{type:event.type,seq:event.seq,reason:event.data?.reason?.kind,manual:event.data?.source?.kind==='user',key:attemptKey(event.data,state.retry),tokenDelta:state.tokenDelta}:null,liveTurn:event.type==='turn/end'&&state.seq===event.seq?event.data?.reason?.kind:null}).catch(error=>ctx.logger.warn('emotion-pet: account update failed: %s',String(error)))
  })
 }
