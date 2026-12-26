@@ -1,6 +1,6 @@
 import { LIFE_ACTIONS } from '../core/life.js'
 
-const commands = new Set(['read', 'focus', 'usage-report', 'backup', 'restore', 'interact', 'buy', 'decorate', 'personality', 'patch', 'game-state', 'game-start', 'game-hit', ...LIFE_ACTIONS])
+const commands = new Set(['pack','sync-settings','read', 'focus', 'usage-report', 'backup', 'restore', 'interact', 'buy', 'decorate', 'personality', 'patch', 'game-state', 'game-start', 'game-hit', ...LIFE_ACTIONS])
 
 export function createClientActions(ledger, desktop, refresh) {
   return async (action, payload = {}) => {

@@ -2,7 +2,9 @@
  * No upstream artwork, binaries, or source are included. Shared by all renderers.
  */
 export function createArt(h) {
-  return function PetArt({ skin, mood = 'idle', size = 200, dock = null }) {
+  return function PetArt({ skin, mood = 'idle', size = 200, dock = null, appearance }) {
+    const palette=appearance?.baseSkin===skin.id&&appearance.colors
+    if(palette)skin={...skin,color:palette.fur||skin.color,eye:palette.eye||skin.eye,eye2:palette.eye2}
     const p = 'ep-cat-' + skin.id, coat = `url(#${p}-fur)`, dark = skin.accent
     const path = (d, props = {}) => h('path', { d, ...props })
     const ellipse = (cx,cy,rx,ry,fill,props={}) => h('ellipse',{cx,cy,rx,ry,fill,...props})
@@ -18,7 +20,7 @@ export function createArt(h) {
     if(tabby) for(const d of ['M138 56l5 19','M150 53v19','M162 56l-5 19','M102 87l17 5','M100 97l16 3','M198 87l-17 5','M200 97l-16 3']) spots.push(path(d,{stroke:dark,strokeWidth:3,strokeLinecap:'round',opacity:.45}))
     const eyes = [128,172].map((x,i) => {
       if(sleepy || happy) return path(`M${x-10} 91Q${x} ${happy?78:100} ${x+10} 91`,{key:x,stroke:dark,strokeWidth:2.5,strokeLinecap:'round',fill:'none'})
-      return h('g',{key:x,className:'ep-eye'},ellipse(x,88,12,15,i===1 && marking==='odd'?'#d4ae64':eye),ellipse(x+(mood==='thinking'?3:0),88,4.2,12,'#252a2b'),ellipse(x-3,82,2.7,3.2,'#fff',{opacity:.8}))
+      return h('g',{key:x,className:'ep-eye'},ellipse(x,88,12,15,i===1?(skin.eye2||(marking==='odd'?'#d4ae64':eye)):eye),ellipse(x+(mood==='thinking'?3:0),88,4.2,12,'#252a2b'),ellipse(x-3,82,2.7,3.2,'#fff',{opacity:.8}))
     })
     const defs = h('defs',null,
         h('linearGradient',{id:p+'-fur',x1:'0%',y1:'0%',x2:'90%',y2:'100%'},h('stop',{offset:'0%',stopColor:skin.highlight||skin.color}),h('stop',{offset:'55%',stopColor:skin.color}),h('stop',{offset:'100%',stopColor:skin.shade||skin.accent})),

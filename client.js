@@ -106,6 +106,112 @@ const ACTIONS = {
   dance: { xp: 8, points: 1, cost: 0, cooldown: 45000, mood: 'dancing' },
 }
 
+// src/core/packs.js
+
+// Declarative extension API. No paths, executable hooks or network dependencies.
+const PACK_SCHEMA='catondesk.pack/1'
+const PACK_ACTIONS=['loaf','stretch','lookL','tilt','pounce']
+const PACK_LIMIT=12
+function packObject(value,keys){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))throw Error('存在无效或不支持的字段')
+}
+function packText(s,max){
+  if(typeof s!=='string'||!s.trim()||s.length>max||/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s))throw Error('文字为空、过长或含控制字符')
+  return s.trim()
+}
+function definePack(input){
+  packObject(input,['schema','id','name','author','version','colors','moments'])
+  if(input.schema!==PACK_SCHEMA||typeof input.id!=='string'||!/^[a-z][a-z0-9-]{1,47}$/.test(input.id))throw Error('资源包格式或标识无效')
+  if(!Number.isSafeInteger(input.version)||input.version<1)throw Error('版本必须是正整数')
+  packObject(input.colors,['fur','eye','eye2'])
+  const colors={}
+  for(const key of ['fur','eye','eye2']){
+    const color=input.colors[key]
+    if(key!=='fur'&&color===undefined)continue
+    if(typeof color!=='string'||!/^#[\da-f]{6}$/i.test(color))throw Error('颜色需为六位十六进制色值')
+    colors[key]=color.toLowerCase()
+  }
+  if(!Array.isArray(input.moments)||input.moments.length>8)throw Error('最多支持 8 个动作')
+  const moments=input.moments.map(item=>{
+    packObject(item,['action','caption'])
+    if(!PACK_ACTIONS.includes(item.action))throw Error('暂不支持该动作')
+    return {action:item.action,caption:packText(item.caption,56)}
+  })
+  return {schema:PACK_SCHEMA,id:input.id,name:packText(input.name,28),author:packText(input.author,32),version:input.version,colors,moments}
+}
+const RESOURCE_CATALOG=[
+  ['tea','春日抹茶','#c1d1ac','#526852','lookL','有片小叶子落在你的窗台上了。'],
+  ['night','星河蓝','#778eae','#ffd992','tilt','我数到了第七颗星，你呢？'],
+  ['peach','蜜桃奶糖','#f2b79f','#975c46','pounce','抓到一颗滚走的糖！'],
+  ['snow','雪落松间','#e2ebee','#528c92','loaf','把爪子藏进毛毛里，暖和些。']
+].map(([id,name,fur,eye,action,caption])=>definePack({schema:PACK_SCHEMA,id:'desk-'+id,name,author:'CatOnDesk',version:1,colors:{fur,eye},moments:[{action,caption}]}))
+function packShelf(value,strict=false){
+  const rows=value?.items,items=[]
+  if(strict){
+    packObject(value,['items','active'])
+    if(!Array.isArray(rows)||rows.length>PACK_LIMIT)throw Error('资源包数量无效')
+  }
+  for(const row of Array.isArray(rows)?rows.slice(0,PACK_LIMIT):[]){
+    try{
+      const entry=definePack(row)
+      if(items.some(p=>p.id===entry.id))throw Error('资源包标识重复')
+      items.push(entry)
+    }catch(e){if(strict)throw e}
+  }
+  const active=items.find(p=>p.id===value?.active)?.id??null
+  if(strict&&active!==value.active)throw Error('当前资源未安装')
+  return {items,active}
+}
+function currentPack(profile){
+  return profile.packs?.items.find(p=>p.id===profile.packs.active)
+}
+function editShelf(value,{op,id,pack}){
+  const shelf=packShelf(value)
+  if(op==='install'){
+    const next=definePack(pack)
+    const old=shelf.items.find(p=>p.id===next.id)
+    if(old&&old.version>=next.version)throw Error('已安装相同或更新版本')
+    if(!old&&shelf.items.length>=PACK_LIMIT)throw Error('已达到资源数量上限')
+    shelf.items=shelf.items.filter(p=>p.id!==next.id).concat(next)
+  }else if(op==='activate'&&(id===null||shelf.items.some(p=>p.id===id)))shelf.active=id
+  else if(op==='remove'&&shelf.items.some(p=>p.id===id)){
+    shelf.items=shelf.items.filter(p=>p.id!==id)
+    if(shelf.active===id)shelf.active=null
+  }else throw Error('无效的资源操作')
+  return shelf
+}
+
+const SYNC_SCHEMA='catondesk.settings/1'
+const syncedFlags=['keyboard','mouse','idle','celebrations']
+function portableSettings(p){
+  const source=p.prefs
+  const prefs={layout:source.layout,opacity:source.opacity,focusMinutes:source.focusMinutes,breakMinutes:source.breakMinutes}
+  for(const flag of syncedFlags)prefs[flag]=source[flag]
+  return {schema:SYNC_SCHEMA,prefs,favorites:p.favorites,names:p.names,packs:packShelf(p.packs)}
+}
+function checkSettings(data){
+  packObject(data,['schema','prefs','names','favorites','packs'])
+  if(data.schema!==SYNC_SCHEMA)throw Error('需要 CatOnDesk 同步设置文件')
+  const v=data.prefs
+  packObject(v,[...syncedFlags,'layout','opacity','focusMinutes','breakMinutes'])
+  if(syncedFlags.some(k=>typeof v[k]!=='boolean')||!['65','98','104'].includes(v.layout)||
+    !Number.isFinite(v.opacity)||v.opacity<.25||v.opacity>1||
+    !Number.isInteger(v.focusMinutes)||v.focusMinutes<1||v.focusMinutes>120||
+    !Number.isInteger(v.breakMinutes)||v.breakMinutes<0||v.breakMinutes>60)throw Error('同步偏好有误')
+  const ids=SKINS.map(s=>s.id)
+  packObject(data.names,ids)
+  if(Object.values(data.names).some(n=>typeof n!=='string'||n.length>24)||
+    !Array.isArray(data.favorites)||data.favorites.length>ids.length||data.favorites.some(n=>!ids.includes(n)))throw Error('昵称或收藏有误')
+  return portableSettings({...data,packs:packShelf(data.packs,true),
+    names:Object.fromEntries(ids.filter(id=>Object.hasOwn(data.names,id)).map(id=>[id,data.names[id]])),
+    favorites:ids.filter(id=>data.favorites.includes(id))})
+}
+function applySettings(p,data,base){
+  if(base!==JSON.stringify(portableSettings(p)))throw Error('本机设置已变化，请重新比较后同步')
+  const {prefs,names,favorites,packs}=checkSettings(data)
+  return {...p,names,favorites,packs,prefs:{...p.prefs,...prefs}}
+}
+
 // src/core/life.js
 
 const GIFTS = [
@@ -348,11 +454,12 @@ function mergeLife(current,backup) {
 }
 function lifeView(profile,now=Date.now()) {
   const state=profile.life||newLife()
+  const pack=currentPack(profile)
   const coat=state.coats.find(row=>row.id===state.selectedCoat&&row.baseSkin===profile.skin)
   return {
     habits:normalizeHabits(state.habits),autonomy:state.autonomy,
     homeItems:HOME_SLOTS.filter(slot=>state.home[slot]).map(slot=>({slot,type:state.home[slot]})),
-    appearance:coat?normalizeAppearance(coat):null,giftNotice:normalizeGiftNotice(state.gifts.at(-1),now),
+    appearance:pack?{baseSkin:profile.skin,colors:pack.colors}:coat?normalizeAppearance(coat):null,giftNotice:normalizeGiftNotice(state.gifts.at(-1),now),
   }
 }
 
@@ -419,11 +526,12 @@ function growth(xp) {
 }
 const earnedXP = m => Math.floor(number(m.tokens) / 1000) * 2 + number(m.inputs) * 12 + number(m.turns) * 8 + number(m.calls) * 2
 const earnedPoints = m => Math.floor(number(m.tokens) / 5000) + number(m.inputs) * 3 + number(m.turns) * 2 + Math.floor(number(m.calls) / 5)
-function newProfile() { return { version: 2, metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {followWindow:false,avoid:false,hideFullscreen:false,systemHints:false,wander:false,chase:false,trackUsage:true,focusMinutes:25,breakMinutes:5,layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion(), life:newLife() } }
+function newProfile() { return { version: 2, packs:packShelf(), metrics: {}, sessions: {}, bonusXP: 0, bonusPoints: 0, spent: 0, interactions: 0, owned: ['mint'], skin: 'mint', cooldowns: {}, recent: [], visible: true, position: { x: 0.8, y: 0.65 }, dock: null, focusUntil: 0, prefs: {followWindow:false,avoid:false,hideFullscreen:false,systemHints:false,wander:false,chase:false,trackUsage:true,focusMinutes:25,breakMinutes:5,layout:"65",keyboard:true,mouse:true,idle:true,opacity:1,top:true,passThrough:false,autoDesktop:true,celebrations:true}, favorites:[], names:{},companion:normalizeCompanion(), life:newLife() } }
 function normalizeProfile(v) {
   const p = newProfile()
   if (!v || typeof v !== 'object') return p
   for (const k of ['bonusXP','bonusPoints','spent','interactions','focusUntil']) p[k] = number(v[k])
+  p.packs=packShelf(v.packs)
   p.life=normalizeLife(v.life)
   p.companion=normalizeCompanion(v.companion,p.interactions)
   for (const k of METRICS) p.metrics[k] = number(v.metrics?.[k])
@@ -552,7 +660,7 @@ const dayEvents=[
   ['tilt','刚刚好像听见了零食袋的声音。'],
   ['stretch','陪你伸个懒腰。']
 ]
-function idleMoment(life,now,random){
+function idleMoment(life,now,random,pack){
   const {period,feeling}=catRhythm(life,now)
   const special={
     '满足':['loaf','刚才玩得好开心，陪你坐一会儿。'],
@@ -562,6 +670,7 @@ function idleMoment(life,now,random){
   }[feeling]
   const choices=period==='夜间'?[...quietEvents]:[...dayEvents]
   if(period!=='夜间'){
+    for(const moment of pack?.moments||[])choices.push([moment.action,moment.caption])
     if(period==='早晨')choices.push(['stretch','早呀，先活动一下爪子。'])
     if(life.habits?.play>=3)choices.push(['pounce','要不要陪我玩一小会儿球？'])
     if(life.habits?.pet>=5)choices.push(['tilt','我记得你喜欢这样摸摸。'])
@@ -572,13 +681,13 @@ function idleMoment(life,now,random){
 function createIdleDirector(random=Math.random) {
   let next=null,current=null,last=''
   return {
-    observe({mood,enabled,habits={},life={habits},reduced=false},now=Date.now()) {
+    observe({mood,enabled,habits={},life={habits},pack,reduced=false},now=Date.now()) {
       if(!enabled||reduced||mood!=='idle'){current=null;next=now+60000;return null}
       if(next===null){next=now+60000;return null}
       if(current?.until>now)return current
       if(now<next)return null
-      let [action,caption]=idleMoment(life,now,random)
-      if(caption===last)[action,caption]=idleMoment(life,now,random)
+      let [action,caption]=idleMoment(life,now,random,pack)
+      if(caption===last)[action,caption]=idleMoment(life,now,random,pack)
       last=caption
       current={action,caption,id:'idle:'+now,until:now+5000}
       next=now+120000+Math.floor(random()*120000)
@@ -737,7 +846,9 @@ function createInputChannel(){
  * No upstream artwork, binaries, or source are included. Shared by all renderers.
  */
 function createArt(h) {
-  return function PetArt({ skin, mood = 'idle', size = 200, dock = null }) {
+  return function PetArt({ skin, mood = 'idle', size = 200, dock = null, appearance }) {
+    const palette=appearance?.baseSkin===skin.id&&appearance.colors
+    if(palette)skin={...skin,color:palette.fur||skin.color,eye:palette.eye||skin.eye,eye2:palette.eye2}
     const p = 'ep-cat-' + skin.id, coat = `url(#${p}-fur)`, dark = skin.accent
     const path = (d, props = {}) => h('path', { d, ...props })
     const ellipse = (cx,cy,rx,ry,fill,props={}) => h('ellipse',{cx,cy,rx,ry,fill,...props})
@@ -753,7 +864,7 @@ function createArt(h) {
     if(tabby) for(const d of ['M138 56l5 19','M150 53v19','M162 56l-5 19','M102 87l17 5','M100 97l16 3','M198 87l-17 5','M200 97l-16 3']) spots.push(path(d,{stroke:dark,strokeWidth:3,strokeLinecap:'round',opacity:.45}))
     const eyes = [128,172].map((x,i) => {
       if(sleepy || happy) return path(`M${x-10} 91Q${x} ${happy?78:100} ${x+10} 91`,{key:x,stroke:dark,strokeWidth:2.5,strokeLinecap:'round',fill:'none'})
-      return h('g',{key:x,className:'ep-eye'},ellipse(x,88,12,15,i===1 && marking==='odd'?'#d4ae64':eye),ellipse(x+(mood==='thinking'?3:0),88,4.2,12,'#252a2b'),ellipse(x-3,82,2.7,3.2,'#fff',{opacity:.8}))
+      return h('g',{key:x,className:'ep-eye'},ellipse(x,88,12,15,i===1?(skin.eye2||(marking==='odd'?'#d4ae64':eye)):eye),ellipse(x+(mood==='thinking'?3:0),88,4.2,12,'#252a2b'),ellipse(x-3,82,2.7,3.2,'#fff',{opacity:.8}))
     })
     const defs = h('defs',null,
         h('linearGradient',{id:p+'-fur',x1:'0%',y1:'0%',x2:'90%',y2:'100%'},h('stop',{offset:'0%',stopColor:skin.highlight||skin.color}),h('stop',{offset:'55%',stopColor:skin.color}),h('stop',{offset:'100%',stopColor:skin.shade||skin.accent})),
@@ -2499,7 +2610,7 @@ function createThreeArt(React,h,Fallback) {
     },[motionRef])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
-    if(failed)return h(Fallback,{skin,mood,size,dock})
+    if(failed)return h(Fallback,{skin,mood,size,dock,appearance:normalizeAppearance(companion?.appearance)})
     return h('div',{className:'ep-three',ref:host,style:dock?{width:'100%',height:'100%'}:{width:size,height:size},'data-pet3d':true,'aria-label':skin.name,
       onPointerDown:e=>{const part=control.current?.partAt(e.clientX,e.clientY);if(part)control.current.motion({kind:part});headPress.current=Boolean(control.current?.headAt(e.clientX,e.clientY));if(headPress.current){e.stopPropagation();host.current.setPointerCapture(e.pointerId)}},
       onPointerUp:e=>{const head=headPress.current;headPress.current=false;control.current?.releasePet();if(head){e.stopPropagation();onPet?.()}},onPointerCancel:()=>{headPress.current=false;control.current?.releasePet()},
@@ -2763,6 +2874,174 @@ function watchPresence(read,send,win=window,doc=document,clock=Date.now){
   return ()=>{if(disposed)return;disposed=true;away=true;pulse();win.clearInterval(timer);listeners.forEach(off=>off())}
 }
 
+// src/ui/folder-sync.js
+const sharedName='CatOnDesk-settings-v1.json'
+async function readResource(file){
+  if(!file||file.size>128*1024)throw Error('请选择 128 KB 以内的 JSON 文件')
+  try{return JSON.parse(await file.text())}catch{throw Error('无法解析 JSON，原设置已保留')}
+}
+async function readShared(dir){
+  let handle
+  try{handle=await dir.getFileHandle(sharedName)}
+  catch(e){if(e.name==='NotFoundError')return null;throw e}
+  return JSON.stringify(checkSettings(await readResource(await handle.getFile())))
+}
+async function writeShared(dir,expected,text,active){
+  const handle=await dir.getFileHandle(sharedName,{create:true})
+  const writer=await handle.createWritable({mode:'exclusive'})
+  try{
+    const file=await handle.getFile()
+    const before=!file.size&&expected===null?null:JSON.stringify(checkSettings(await readResource(file)))
+    if(before!==expected||!active())throw Error('共享文件已变化，请重新连接目录')
+    await writer.write(text)
+    if(!active())throw Error('同步已停止')
+    await writer.close()
+  }catch(error){try{await writer.abort()}catch{}throw error}
+}
+// A folder handle lives for this DSH window only. Never enumerate other files.
+function createSettingsSync(store){
+  let dir=null,timer=null,base=null,generation=0
+  const listeners=new Set()
+  let state={connected:false,busy:false,message:'未连接共享目录'}
+  function publish(next){
+    state={...state,...next,connected:!!dir}
+    for(const fn of listeners)fn()
+  }
+  function stop(){
+    generation++
+    clearInterval(timer)
+    base=null;dir=null
+    publish({message:'同步已停止',busy:false,conflict:null})
+  }
+  async function tick(choice){
+    if(!dir||state.busy||state.conflict&&!choice)return
+    const current=generation,active=()=>current===generation
+    publish({busy:true})
+    try{
+      if(store.persisted&&!store.persisted())throw Error('请先恢复宿主连接')
+      const remote=await readShared(dir)
+      if(!active())return
+      const local=JSON.stringify(portableSettings(store.get()))
+      const changed=choice&&(remote!==state.conflict.remote||local!==state.conflict.local)
+      if(changed)choice=null
+      if(local!==remote){
+        const first=base===null
+        const collision=first?remote!==null:remote===null||local!==base&&remote!==base
+        if(!choice&&(changed||collision)){
+          publish({message:'两边的设置不同，自动同步已暂停。请选择要保留的版本。',conflict:{local,remote}})
+          return
+        }
+        if(choice==='pull'||!choice&&!first&&local===base&&remote!==null){
+          if(!remote)throw Error('没有可读取的共享设置')
+          await store.command('sync-settings',{base:local,settings:JSON.parse(remote)})
+          if(!active())return
+          base=remote
+        }else{
+          await writeShared(dir,remote,local,active)
+          if(!active())return
+          base=local
+        }
+      }else base=local
+      publish({message:dir.name+' · 已同步 '+new Date().toLocaleTimeString(),conflict:null})
+    }catch(error){
+      if(active()){stop();publish({message:'同步已暂停，请重新连接。'+error.message})}
+    }finally{if(active())publish({busy:false})}
+  }
+  return {
+    subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)},get:()=>state,stop,tick,
+    async connect(folder){
+      stop();dir=folder
+      timer=setInterval(()=>void tick(),20000)
+      await tick()
+    }
+  }
+}
+
+// src/ui/resource-panel.js
+function saveResource(value,name){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}))
+  const a=document.createElement('a')
+  a.href=url;a.download=name;a.click()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+function describeSettings(value){
+  if(!value)return '没有共享文件'
+  const settings=JSON.parse(value)
+  return settings.packs.items.length+' 个资源包 · '+settings.favorites.length+' 个收藏 · 键盘 '+settings.prefs.layout+' · 专注 '+settings.prefs.focusMinutes+' 分钟'
+}
+function createResourcePanel(React,h){
+  return function Resources({profile,store,sync,tryOn}){
+    const [notice,tell]=React.useState(''),[pending,stage]=React.useState(null),[busy,wait]=React.useState(false)
+    const state=React.useSyncExternalStore(sync.subscribe,sync.get,sync.get)
+    const {items,active}=profile.packs
+    const row=(...children)=>h('div',{className:'ep-row'},...children)
+    const button=(label,onClick,props={})=>h('button',{type:'button',onClick,disabled:busy,...props},label)
+    async function run(fn,message){
+      if(busy)return
+      wait(true)
+      try{await fn();tell(message)}
+      catch(e){tell(e.name==='AbortError'?'已取消':e.message)}
+      finally{wait(false)}
+    }
+    function change(payload){
+      return run(async()=>{await store.command('pack',payload);stage(null);tryOn(null)},'已更新本机资源')
+    }
+    function card(pack,installed){
+      const used=active===pack.id&&installed
+      const old=items.find(p=>p.id===pack.id)
+      return h('article',{className:'ep-skin',key:pack.id,'data-selected':Boolean(used)},
+        h('div',{className:'ep-pack-colors'},...['fur','eye','eye2'].map(key=>pack.colors[key]&&h('i',{key,style:{background:pack.colors[key]}}))),
+        h('strong',null,pack.name+(used?' · 已启用':'')),
+        h('p',{className:'ep-muted'},pack.author+' · v'+pack.version),
+        h('p',null,pack.moments[0]?.caption||'纯配色'),
+        row(button('试用',()=>tryOn(pack)),button('导出',()=>saveResource(pack,pack.id+'.json'))),
+        installed?row(button(used?'停用':'启用',()=>change({op:'activate',id:used?null:pack.id})),
+          button('移除',()=>change({op:'remove',id:pack.id}))):
+          button(!old?'安装':old.version<pack.version?'升级':'已安装',()=>change({op:'install',pack}),{disabled:busy||old?.version>=pack.version}))
+    }
+    function choose(label,isPack){
+      return h('label',null,label,' ',h('input',{type:'file',accept:'.json,application/json',disabled:busy,
+        onChange:e=>{
+          const file=e.target.files[0];e.target.value=''
+          if(!file)return
+          stage(null)
+          run(async()=>{
+            const raw=await readResource(file)
+            if(isPack)stage({pack:definePack(raw)})
+            else stage({settings:checkSettings(raw),base:JSON.stringify(portableSettings(store.get()))})
+          },'请检查导入内容')
+        }}))
+    }
+    const conflict=state.conflict
+    return h('div',{className:'ep-resources'},
+      h('h2',null,'资源市场 · 本地目录'),
+      h('p',null,'先试用，再安装和启用。配色应用到当前猫咪，互动短句在白天的空闲时间随机出现。'),
+      row(button('结束试用',()=>tryOn(null)),button('下载 SDK 示例',()=>saveResource({...RESOURCE_CATALOG[0],schema:PACK_SCHEMA,id:'my-first-cat',author:'Me'},'my-first-cat.json')),choose('导入资源包',true)),
+      h('p',{role:'status'},notice),
+      pending?.pack&&h('div',null,h('h3',null,'待安装 · '+pending.pack.id),card(pending.pack,false),button('取消',()=>stage(null))),
+      h('div',{className:'ep-skins'},...RESOURCE_CATALOG.map(pack=>card(pack,false))),
+      h('h2',null,'已安装 · '+items.length+' / 12'),
+      !items.length&&h('p',null,'从上方目录安装，或导入自己的资源包。'),
+      h('div',{className:'ep-skins'},...items.map(pack=>card(pack,true))),
+      h('h2',null,'跨设备同步'),
+      h('p',null,'在两台设备选择同一网盘的同步文件夹。连接后每 20 秒读写 CatOnDesk-settings-v1.json，直到断开或关闭窗口。首次连接空目录会写入本机设置。'),
+      h('p',{className:'ep-muted'},'同步内容包含资源包、昵称、收藏、键鼠外观、透明度、空闲动作、庆祝和专注时间设置。会话、使用记录、权限、积分和等级仅保存在原宿主。'),
+      row(state.connected?button('断开同步',sync.stop):typeof window.showDirectoryPicker==='function'?
+        button('选择文件夹并同步',()=>run(async()=>sync.connect(await window.showDirectoryPicker({mode:'readwrite'})),'')):
+        h('span',null,'当前客户端不支持目录授权，可用设置文件手动传递。'),
+        state.connected&&!conflict&&button('立即同步',()=>sync.tick(),{disabled:state.busy})),
+      h('p',{role:'status'},state.message),
+      conflict&&h('div',null,h('p',null,'本机 · '+describeSettings(conflict.local)),h('p',null,'共享 · '+describeSettings(conflict.remote)),
+        row(button('下载本机副本',()=>saveResource(JSON.parse(conflict.local),'CatOnDesk-local.json')),
+          conflict.remote&&button('下载共享副本',()=>saveResource(JSON.parse(conflict.remote),'CatOnDesk-shared.json')),
+          button('用本机覆盖共享设置',()=>sync.tick('push'),{disabled:state.busy}),
+          conflict.remote&&button('用共享设置替换本机',()=>sync.tick('pull'),{disabled:state.busy}))),
+      row(button('导出本机设置',()=>saveResource(portableSettings(profile),'CatOnDesk-settings-v1.json')),!state.connected&&choose('导入设置',false)),
+      pending?.settings&&!state.connected&&h('div',null,h('p',null,'将替换本机同步项 · '+describeSettings(JSON.stringify(pending.settings))),
+        row(button('确认替换',()=>run(async()=>{await store.command('sync-settings',pending);stage(null);tryOn(null)},'已导入设置')),button('取消',()=>stage(null)))))
+  }
+}
+
 // src/ui/assistant.js
 // The DSH conversation service owns upload receipts, model selection and queueing.
 function assistantDestination(tasks,id){
@@ -2915,6 +3194,7 @@ function createClient(React, CSS, version, catIcon) {
   let hostContext=null,hostRemote=null,panelOpen=0
   const transport=async(action,payload)=>unwrapPetResponse(await hostRemote.call(action,payload))
   const store=createHostStore(transport,createStore(local,window))
+  const settingsSync=createSettingsSync(store),Resources=createResourcePanel(React,h)
   const update=store.update.bind(store);store.update=fn=>update(fn).catch(error=>{tell('设置未保存：'+error.message)})
   let live = { mood: 'loading', running: 0, waiting: 0, tasks: [] }, reaction = null, celebration=null, notice = '', nativeKey = '', nativeState = '未连接 / Disconnected',nativeConnected=false
   const completionTracker=createCompletionTracker()
@@ -2938,7 +3218,7 @@ function createClient(React, CSS, version, catIcon) {
     const events=completionTracker.observe(next)
     if(events.length&&store.get().prefs.celebrations!==false){const event=events.at(-1);celebration={...event,title:events.length>1?events.length+' 项任务完成':event.title,xp:events.reduce((sum,e)=>sum+e.xp,0),points:events.reduce((sum,e)=>sum+e.points,0)}}
     const profile=store.get()
-    idleCue=director.observe({mood:next.mood,enabled:profile.focusUntil<=Date.now()&&profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),life:profile.life,habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
+    idleCue=director.observe({mood:next.mood,enabled:profile.focusUntil<=Date.now()&&profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),life:profile.life,pack:currentPack(profile),habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
     live=next;publish()
   }
   function Celebration(){return store.get().prefs.celebrations!==false&&celebration?.until>Date.now()?h('div',{className:'ep-celebration',role:'status'},h('strong',null,'✦ 完成啦！'),h('span',null,celebration.title),h('small',null,'任务期间成长 +'+celebration.xp+' XP · +'+celebration.points+'✦')):null}
@@ -3095,9 +3375,10 @@ function createClient(React, CSS, version, catIcon) {
     const [nameDraft,setNameDraft]=React.useState(p.names?.[p.skin]||'')
     React.useEffect(()=>{if(!nameEditing.current)setNameDraft(p.names?.[p.skin]||'')},[p.skin,p.names])
     const [tab, setTab] = React.useState('life'), [pair, setPair] = React.useState(''), [preview,setPreview]=React.useState(null),[search,setSearch]=React.useState(''),[onlyFavorite,setOnlyFavorite]=React.useState(false)
+    const [previewPack,tryPack]=React.useState(null)
     const [decorPreview,setDecorPreview]=React.useState(null)
     const care=companionView(p,t.level),stage=stageFor(t.level)
-    const dressed={...care,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
+    const dressed={...care,appearance:previewPack?{baseSkin:p.skin,colors:previewPack.colors}:care.appearance,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
     const skin = SKINS.find(s => s.id === (preview || p.skin)) || SKINS[0]
     const setPref=(id,value,extra={})=>store.update(p=>({...p,prefs:{...p.prefs,[id]:value,...extra}}))
     const button = (text, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, text)
@@ -3106,8 +3387,8 @@ function createClient(React, CSS, version, catIcon) {
     },{disabled:t.level<12})
     const label = m => MOODS[m]?.[0] || m
     return h('div', { className: 'ep-root' }, h('h1', null, 'CatOnDesk'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
-      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
-        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name)||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
+      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),previewPack&&button('退出试用 · '+previewPack.name,()=>tryPack(null)),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
+        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&(currentPack(p)?.name||p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name))||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
         h('div', { className: 'ep-bar', role: 'progressbar', 'aria-label': '成长经验 / XP', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(t.progress*100) }, h('i', { style: { width: `${t.progress*100}%` } })),
         h('div', { className: 'ep-row' }, h('span', null, t.xp + ' / ' + (t.next ?? 'MAX') + ' XP'), h('span', null, '✦ ' + t.points + ' 积分 / Points')),
         h('div',{className:'ep-row ep-bond'},h('span',{className:'ep-chip'},stage.name+' · '+PERSONALITIES.find(s=>s.id===care.personality).name),h('span',null,'♡ '+care.affection+' / 1000 · '+care.bond)),
@@ -3119,8 +3400,12 @@ function createClient(React, CSS, version, catIcon) {
 
       h('div', { className: 'ep-notice', role: 'status' }, !store.persisted() ? ('宿主成长存储尚未连接：'+store.error()) : notice || '成长规则：每 1000 Token +2 XP · 手工输入 +12 · 对话轮次 +8 · 工具调用 +2'),
       h('div', { className: 'ep-stats' }, ...[['Token',p.metrics.tokens],['手工输入 / Inputs',p.metrics.inputs],['对话轮次 / Turns',p.metrics.turns],['宠物互动 / Interactions',p.interactions]].map(([name,value]) => h('div', { key: name }, h('strong', null, (value || 0).toLocaleString()), name))),
-      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','AI 助手与任务'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
+      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','AI 助手与任务'],['resources','资源与同步'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null);setPreview(null);tryPack(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
       h('section', { className: 'ep-card', id: 'ep-content', role: 'tabpanel', 'aria-labelledby': 'ep-tab-'+tab },
+        tab==='resources'&&h(Resources,{profile:p,store,sync:settingsSync,tryOn:pack=>{
+          tryPack(pack)
+          if(pack)document.querySelector('.ep-root:not(.ep-quick)')?.scrollTo({top:0,behavior:'smooth'})
+        }}),
         tab==='usage'&&h(UsagePanel,{profile:p,transport,setPref,focus:focusButton}),
         tab==='life'&&h(LifePanel,{profile:p,tasks:status.tasks,command:async(action,payload)=>{const result=await store.command(action,payload);if(result.mood){reaction={mood:result.mood,until:Date.now()+3200};live={...live};publish()}return result}}),
         tab==='care'&&h('div',null,h('h2',null,'一起长大'),h('p',null,'等级让身体和动作成长；好感度来自日常互动，换毛色不会丢失陪伴关系。'),
@@ -3171,7 +3456,7 @@ function createClient(React, CSS, version, catIcon) {
     // Keep the panel and watcher mounted so a transient host failure can recover.
     await store.start().catch(()=>{})
     if(store.get().prefs.autoDesktop)void launchDesktop()
-    ctx.effect(() => () => {inputChannel.dispose();store.dispose()}, 'emotion-pet: cleanup')
+    ctx.effect(() => () => {settingsSync.stop();inputChannel.dispose();store.dispose()}, 'emotion-pet: cleanup')
     ctx.effect(() => ctx.locale.register('emotion-pet', { zh: { 'panel.title': 'CatOnDesk' }, en: { 'panel.title': 'CatOnDesk' } }), 'emotion-pet: locale')
     const t = ctx.locale.bind('emotion-pet')
     ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'emotion-pet', locale: 'emotion-pet' }, Panel))
@@ -3180,5 +3465,5 @@ function createClient(React, CSS, version, catIcon) {
   } }
 }
 
-return createClient(require('react'), ".ep-root{box-sizing:border-box;height:100%;overflow:auto;padding:28px;max-width:1060px;margin:auto;color:var(--dsw-alias-label-primary,#263c45);font:14px/1.6 system-ui}.ep-root *,.ep-float *{box-sizing:border-box}.ep-root h1{font-size:26px;margin:0}.ep-root h2{font-size:16px;margin:0 0 12px}.ep-muted{opacity:.66;font-size:12px}.ep-card{border:1px solid var(--dsw-alias-border-l1,#dce6e4);background:var(--dsw-alias-bg-layer-1,#f6faf9);border-radius:18px;padding:18px;margin:16px 0}.ep-hero{display:grid;grid-template-columns:240px 1fr;align-items:center;gap:24px}.ep-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.ep-root button,.ep-float button{font:inherit;border:1px solid var(--dsw-alias-border-l1,#cddfd8);background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border-radius:10px;padding:7px 12px;cursor:pointer}.ep-root button:hover,.ep-float button:hover{border-color:#69ac9c}.ep-root button:focus-visible,.ep-float button:focus-visible{outline:3px solid #67b9a5;outline-offset:3px}.ep-root button:disabled{opacity:.45;cursor:default}.ep-chip{display:inline-block;border-radius:20px;background:#7bc7af22;padding:3px 10px;font-size:12px}.ep-bar{height:9px;border-radius:10px;background:#7bc7af22;overflow:hidden;margin:12px 0}.ep-bar>i{display:block;height:100%;background:linear-gradient(90deg,#6ebfa8,#aacba0);transition:width .4s}.ep-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:15px 0}.ep-stats>div{padding:10px;background:#8eb4a810;border-radius:10px}.ep-stats strong{display:block;font-size:19px}.ep-skins{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px}.ep-skin{border:1px solid var(--dsw-alias-border-l1,#dce6e4);border-radius:16px;padding:10px;text-align:center;position:relative}.ep-skin[data-selected=true]{border-color:#6ebfa8;box-shadow:0 0 0 1px #6ebfa8}.ep-skin[data-locked=true] .ep-art{filter:saturate(.35);opacity:.65}.ep-skin p{margin:2px}.ep-skin button{width:100%;font-size:12px}.ep-tabs{display:flex;gap:8px;margin-top:18px}.ep-tabs button[aria-selected=true]{background:#74c5aa28;border-color:#6ebfa8}.ep-notice{padding:8px 12px;background:#7bc7af22;border-radius:10px;min-height:37px}.ep-task{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #8eb4a822}.ep-task span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-root input{font:inherit;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border:1px solid #8eb4a866;border-radius:8px;padding:8px;max-width:100%}.ep-float{position:fixed;z-index:2000;width:164px;touch-action:none;user-select:none;color:var(--dsw-alias-label-primary,#263c45);font:12px/1.4 system-ui;transition:transform .35s}.ep-float .ep-handle{cursor:grab;display:block;border:0;background:transparent;padding:0}.ep-float .ep-handle:active{cursor:grabbing}.ep-float .ep-label{background:var(--dsw-alias-bg-layer-1,#f6faf9);border:1px solid #8eb4a844;border-radius:12px;padding:5px 9px;text-align:center;pointer-events:none}.ep-float .ep-menu{display:flex;gap:3px;justify-content:center}.ep-float .ep-menu button{padding:4px 6px;font-size:11px}.ep-float[data-dock][data-hidden=false]{min-height:228px}\n.ep-float[data-hidden=true] .ep-label,.ep-float[data-hidden=true] .ep-menu,.ep-float[data-hidden=true] .ep-celebration{display:none}\n.ep-float[data-hidden=true] .ep-handle{width:100%;height:100%;overflow:hidden}\n.ep-float[data-hidden=true] .ep-three .zzz,body[data-dock] .ep-three .zzz{display:none!important}\n.ep-art{overflow:visible;display:block;margin:auto}.ep-art g,.ep-art path,.ep-art ellipse{transform-box:fill-box;transform-origin:center}.ep-body{animation:ep-breathe 3s ease-in-out infinite;transform-origin:50% 90%!important}.ep-tail{animation:ep-wag 2.4s ease-in-out infinite;transform-origin:10% 90%!important}.ep-ears{animation:ep-tilt 5s ease-in-out infinite;transform-origin:50% 100%!important}.ep-eye{animation:ep-blink 5.5s infinite}.ep-wings{animation:ep-wing 2s ease-in-out infinite}.ep-tentacle{animation:ep-tentacle 1.8s ease-in-out infinite;transform-origin:50% 0%!important}.ep-symbol,.ep-glow{animation:ep-symbol 1.7s ease-in-out infinite}.ep-mood-coding .ep-body{animation:ep-code .22s infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .18s infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .18s -.18s infinite alternate-reverse}.ep-mood-thinking .ep-body,.ep-mood-waiting .ep-body{animation:ep-tilt 2s ease-in-out infinite}.ep-mood-thinking .ep-paw-right{transform:translate(-15px,-22px) rotate(-35deg)}.ep-mood-error .ep-body{animation:ep-shake .6s ease-in-out infinite}.ep-mood-error .ep-ears{transform:rotate(-12deg)}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation:ep-hop 1s ease-in-out infinite}.ep-mood-sleeping .ep-body{animation:ep-breathe 5s ease-in-out infinite;transform:scaleY(.88)}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation:ep-eat .6s infinite alternate}.ep-mood-playing .ep-body{animation:ep-play 1.4s infinite}.ep-mood-dancing .ep-body{animation:ep-dance .8s infinite}.ep-rig-slime .ep-body{animation:ep-squish 2s ease-in-out infinite}.ep-rig-slime.ep-mood-coding .ep-body{animation:ep-squish .35s infinite}.ep-rig-jelly .ep-body{animation:ep-float 3s ease-in-out infinite}.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-shake .6s infinite}\n@keyframes ep-breathe{50%{transform:scale(1.015,1.035)}}@keyframes ep-wag{50%{transform:rotate(12deg)}}@keyframes ep-tilt{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}@keyframes ep-blink{0%,42%,46%,100%{transform:scaleY(1)}44%{transform:scaleY(.1)}}@keyframes ep-wing{50%{transform:scaleX(.8) rotate(4deg)}}@keyframes ep-tentacle{50%{transform:skewX(12deg) scaleY(.88)}}@keyframes ep-symbol{50%{transform:translateY(-7px);opacity:.5}}@keyframes ep-code{50%{transform:translateY(-2px) rotate(1deg)}}@keyframes ep-tap{to{transform:translateY(13px) rotate(12deg)}}@keyframes ep-shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(2px)}}@keyframes ep-hop{40%{transform:translateY(-12px) scale(1.02,.98)}70%{transform:scale(1.06,.94)}}@keyframes ep-eat{to{transform:translateY(-20px)}}@keyframes ep-play{25%{transform:translateX(-12px) rotate(-9deg)}75%{transform:translateX(12px) rotate(9deg)}}@keyframes ep-dance{25%{transform:rotate(-10deg) translateY(-5px)}75%{transform:rotate(10deg) translateY(-5px)}}@keyframes ep-squish{50%{transform:scale(1.08,.87)}}@keyframes ep-float{50%{transform:translateY(-10px)}}\n@media(max-width:600px){.ep-root{padding:18px}.ep-hero{grid-template-columns:1fr;gap:0}.ep-stats{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float{animation:none!important;transition:none!important}}\n/* Soft sculpted finish and continuous eased motion. */\n.ep-art{filter:drop-shadow(0 7px 9px #365f5210)}.ep-body{animation-duration:4.8s;animation-timing-function:cubic-bezier(.37,0,.63,1)}.ep-tail{animation-duration:3.2s}.ep-ears{animation-duration:6.5s}.ep-eye{animation-duration:6.8s}.ep-wings{animation-duration:3s}.ep-mood-coding .ep-body{animation:ep-code 1.1s cubic-bezier(.37,0,.63,1) infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .56s ease-in-out infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .56s -.56s ease-in-out infinite alternate-reverse}.ep-mood-error .ep-body,.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-concern 3s ease-in-out infinite}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation-duration:1.8s}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation-duration:1.2s}.ep-mood-playing .ep-body{animation-duration:2.8s}.ep-mood-dancing .ep-body{animation-duration:1.9s}.ep-rig-slime.ep-mood-coding .ep-body{animation-duration:1.5s}.ep-skin{background:radial-gradient(ellipse at 50% 28%,#c8e8df26,transparent 72%);transition:border-color .3s,box-shadow .3s}.ep-hero{background:radial-gradient(ellipse at 15% 35%,#a4dfcc20,transparent 52%),var(--dsw-alias-bg-layer-1,#f6faf9)}.ep-root button{transition:background .2s,border-color .2s,transform .2s}.ep-root button:active:not(:disabled){transform:scale(.97)}\n@keyframes ep-concern{0%,100%{transform:rotate(-3deg) translateY(2px)}50%{transform:rotate(2deg) translateY(4px)}}\n@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float,.ep-root button{animation:none!important;transition:none!important}}\n/* Seated cats: natural proportions, quiet torso, articulated forelegs. */\n.ep-cat{filter:none}.ep-cat .ep-body{animation:ep-cat-breathe 5s ease-in-out infinite!important;transform-origin:50% 90%!important}.ep-cat .ep-head{transform-origin:50% 85%;animation:ep-cat-look 8s ease-in-out infinite}.ep-cat .ep-tail{transform-origin:5% 80%!important;animation:ep-cat-tail 4.5s ease-in-out infinite}.ep-cat .ep-ears{animation:ep-cat-ears 9s ease-in-out infinite;transform-origin:50% 100%}.ep-cat .ep-paw-left,.ep-cat .ep-paw-right{transform-origin:50% 4%;animation:none;transform:none}.ep-cat.ep-mood-coding .ep-paw-left{animation:ep-cat-type .62s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-coding .ep-paw-right{animation:ep-cat-type .62s -.31s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-thinking .ep-head{animation:ep-cat-think 4s ease-in-out infinite}.ep-cat.ep-mood-thinking .ep-paw-right{transform:translate(-12px,-24px) rotate(-9deg)}.ep-cat.ep-mood-waiting .ep-head{animation:ep-cat-think 3.8s ease-in-out infinite}.ep-cat.ep-mood-error .ep-head{animation:ep-cat-concern 4s ease-in-out infinite}.ep-cat.ep-mood-happy .ep-head,.ep-cat.ep-mood-loved .ep-head{animation:ep-cat-nuzzle 2.4s ease-in-out infinite}.ep-cat.ep-mood-sleeping .ep-head{transform:translateY(7px) rotate(3deg);animation:none}.ep-cat.ep-mood-eating .ep-paw-left,.ep-cat.ep-mood-eating .ep-paw-right{animation:ep-cat-eat 1.5s ease-in-out infinite}.ep-cat.ep-mood-playing .ep-paw-right{animation:ep-cat-reach 1.8s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-head{animation:ep-cat-dance 2s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-paw-left{animation:ep-cat-type 1s infinite}.ep-cat.ep-mood-dancing .ep-paw-right{animation:ep-cat-type 1s -.5s infinite}.ep-cat .ep-key-lit{animation:ep-cat-key .62s infinite alternate}.ep-cat .ep-ball{animation:ep-cat-ball 1.8s ease-in-out infinite}.ep-cat .ep-symbol{font-family:system-ui;animation-duration:3.4s}\n@keyframes ep-cat-breathe{50%{transform:scale(1.004,1.009)}}@keyframes ep-cat-look{0%,35%,100%{transform:rotate(0)}48%,60%{transform:rotate(-2deg)}}@keyframes ep-cat-tail{50%{transform:rotate(-8deg)}}@keyframes ep-cat-ears{0%,80%,100%{transform:rotate(0)}86%{transform:rotate(2deg)}92%{transform:rotate(-1deg)}}@keyframes ep-cat-type{0%,100%{transform:translateY(0) rotate(0)}40%{transform:translate(1px,-10px) rotate(-4deg)}66%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-think{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(-2deg) translateY(-2px)}}@keyframes ep-cat-concern{0%,100%{transform:translateY(4px) rotate(-3deg)}50%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-nuzzle{50%{transform:rotate(6deg) translateY(-2px)}}@keyframes ep-cat-eat{50%{transform:translateY(-12px) rotate(5deg)}}@keyframes ep-cat-reach{50%{transform:rotate(-24deg) translate(12px,3px)}}@keyframes ep-cat-dance{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}@keyframes ep-cat-key{to{fill:#d9be87}}@keyframes ep-cat-ball{50%{transform:translateX(12px)}}\n@media(prefers-reduced-motion:reduce){.ep-cat *{animation:none!important;transition:none!important}}\n.ep-three{position:relative;margin:auto;isolation:isolate;overflow:hidden;touch-action:none}.ep-three canvas{display:block;width:100%;height:100%;outline:none}.ep-three .zzz{position:absolute;left:63%;top:9%;pointer-events:none;color:#829489;display:none;font:18px system-ui}.ep-three .zzz span{display:inline-block;animation:ep-float 3s ease-in-out infinite}.ep-coat-swatch{width:64px;height:64px;border-radius:50%;margin:14px auto;box-shadow:inset 0 1px 3px #ffffff88,0 5px 14px #253a3310}.ep-skin .ep-row{justify-content:center}.ep-skin button{margin:3px 0}.ep-root select{font:inherit;border:1px solid #b1c9c0;border-radius:8px;padding:7px;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit}.ep-root input[type=checkbox]{width:16px;height:16px;accent-color:#649b86}.ep-root input[type=range]{display:block;width:260px;accent-color:#649b86}.ep-root{max-width:1100px}.ep-skins{margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}.ep-card{box-shadow:0 8px 28px #203f3004}.ep-handle{cursor:grab;outline:none}.ep-handle:focus-visible{outline:2px solid #75b49e;border-radius:16px}\n.ep-float .ep-task-bubble{pointer-events:auto;cursor:pointer;max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}\n.ep-portrait{position:relative;text-align:center}.ep-bond{margin-top:12px;font-size:12px;flex-wrap:wrap}.ep-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:16px 0}.ep-stage{border:1px solid #c7d6ce;border-radius:18px;padding:18px;background:var(--dsw-alias-bg-layer-2,#fff)}.ep-stage[data-selected=true]{border-color:#7caa91;box-shadow:inset 0 0 0 1px #7caa9140}.ep-decor-swatch{display:grid;place-items:center;width:82px;height:62px;margin:10px auto 18px;border-radius:24px;background:var(--decor-color);box-shadow:inset 0 2px 4px #ffffff70,0 7px 15px #304a3710;color:#ffffffd0;font:44px Georgia}.ep-decor-swatch[data-slot=head]{border-radius:50% 50% 28% 28%;height:48px;margin-top:24px}.ep-decor-swatch[data-slot=neck]{width:65px;border-radius:50%;font-size:52px}.ep-celebration{position:absolute;z-index:5;left:0;right:0;top:8px;max-width:260px;margin:auto;padding:10px 14px;border-radius:16px;border:1px solid #d8ceb2;background:#fff9e9f2;color:#726045;box-shadow:0 5px 22px #74613a12;pointer-events:none;animation:ep-celebrate-in .5s ease-out}.ep-celebration strong,.ep-celebration span,.ep-celebration small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-celebration small{font-size:10px;margin-top:3px}.ep-float .ep-celebration{top:-60px;font-size:11px}.ep-tabs{flex-wrap:wrap}.ep-skin strong{display:block}@keyframes ep-celebrate-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}@media(prefers-reduced-motion:reduce){.ep-celebration,.ep-three .zzz span{animation:none!important}}\n\n.ep-life-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}\n.ep-life-counts>div{padding:12px;border-radius:12px;background:#a8c9b425}\n.ep-life-counts strong,.ep-life-counts span{display:block}\n.ep-life-counts strong{font-size:22px}\n.ep-life-counts span,.ep-memory small{font-size:12px;opacity:.7}\n.ep-life button[aria-pressed=true]{border-color:#86b39f;background:#bed8ca33}\n.ep-memory{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #8a9c9238}\n.ep-memory small{display:block;margin-top:4px}\n.ep-life-swatch{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:white;font-size:25px}\n.ep-toy-board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:280px;margin:16px 0}\n.ep-toy-board button{height:64px;font-size:32px;color:#a36647}\n.ep-toy-board button[data-ball=true]{background:#f0d6b766;border-color:#c59b73}\n@media(max-width:560px){.ep-life-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.ep-memory{align-items:flex-start;flex-direction:column}}\n\n.ep-dock-art{display:block;overflow:hidden}\n.ep-dock-art .ep-eye,.ep-dock-art .ep-ears{transform-box:fill-box;transform-origin:center}\n.ep-hanging-tail{transform-origin:50px 0;animation:ep-sway 2.8s ease-in-out infinite alternate}\n@keyframes ep-sway{from{transform:rotate(-8deg)}to{transform:rotate(28deg)}}\n@media(prefers-reduced-motion:reduce){.ep-dock-art *{animation:none!important;transition:none!important}}\n\n.ep-usage h2{margin:0 auto 0 0}.ep-usage h3{font-size:15px;margin:22px 0 8px}.ep-usage button[aria-pressed=true]{border-color:#399e84;background:#54bc9c18}\n.ep-usage .ep-stats button{padding:14px;text-align:left}.ep-usage .ep-stats strong{font-size:17px;font-variant-numeric:tabular-nums}\n.ep-trend{display:grid;grid-template-columns:54px 1fr 127px;gap:12px;align-items:center;font-variant-numeric:tabular-nums;font-size:12px}.ep-trend .ep-bar{margin:6px 0}.ep-trend span:last-child{text-align:right}\n.ep-calendar-scroll{overflow:auto;padding:4px}.ep-calendar{display:grid;gap:3px;min-width:700px}.ep-usage .ep-calendar button{padding:0;border:0;border-radius:3px;aspect-ratio:1}.ep-usage .ep-calendar button[aria-pressed=true]{outline:2px solid #399e84;outline-offset:1px}\n.ep-usage input[type=number]{width:68px}.ep-usage .ep-muted{margin:10px 0}.ep-usage-today{font-size:13px;font-variant-numeric:tabular-nums}\n.ep-quick{position:fixed;right:18px;bottom:18px;width:min(480px,92vw);height:auto;max-height:85vh;z-index:2147483645;background:var(--dsw-alias-background-primary,Canvas);color:CanvasText;border-radius:20px;box-shadow:0 8px 44px #1234;pointer-events:auto}\n.ep-assistant textarea,.ep-assistant select,.ep-assistant input[type=search]{display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:10px;font:inherit;color:inherit;border:1px solid #99b7ae80;border-radius:12px;background:#8cbbaa12;resize:vertical}\n.ep-assistant img{max-width:45%;max-height:145px;object-fit:contain;border-radius:10px}\n.ep-assistant .ep-row,.ep-assistant .ep-memory,.ep-assistant .ep-task{flex-wrap:wrap;overflow-wrap:anywhere;gap:8px}\n.ep-assistant button[aria-pressed=true]{background:#287259;color:white}\n.ep-assistant input[type=file]{max-width:200px}\n", "3.0.0", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADYAAAA2CAYAAACMRWrdAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAANqADAAQAAAABAAAANgAAAADzQy6kAAAE1klEQVRoBe2YSagcRRiAo9HEhRiXg4KYKD4X3MAg4gZGIxKiKIgScAeF4En0Jl7iSa8ieBPDA/UgegguECOapxhxCwouaAz4jHvik7jEXb/PNwVF0T3TXfWmM0/mh29q6ap/qa2rZ8GCsYxHYDwCwxyBhYXKV9J/Eeyu0LOUuuU1zyqaj07VYlz5tOf4TYlbh1Oeghk4I3k28sVD8HA7/AN/wToI8jgZ62UyVM6X1GW8DUIAe8lfB3f36v7upbtIj4Z5Jc/grYGFIEKQlgPWrYFOZf8Ca1fR91zQcSUEFcqztbO/Z8WFLvIHZBpZRb8nwH1WFUiq9pi0YtjlnBlbglMPQdOgjGFe7LFrcdRZCntoUGrbafAVMLJyFJ69Am0D+5M+Z3cZVZs9ZlCbYAU02VdxHL4aXLqdSZs95lLKvUX8Rt/vOouqpSHvhG9Dm2Xo/rP9G3AgjKxcgWe/gs42DdB218PIy2o8fAuaBGebp6DNkqf5vhNv9rfD71B33BvUHjgVOpf9CiweQV9v90eCQaSi7q1wQfqgonwodRfDSfALeLkO+5lst3I55vxc6TdjrzVwyffbO+DgBP4gvxnOh07F2dgIOtIvMJfiBNSJs/0RpHpCgD/ybG1d52HUX4ZSbxN1QYV6HXy0jwODrmf2/xku7KNjzh55wrlMNBoCGJTeUWPd2VBPSqzPZy7Vod9c3BOehk0Ds503j1shFW8zz4MHhgfRc/A5pLot3wZDlTvRnhqOR7gqb3uX7j2QnsTeV08EP4cUv92ehNiG+dfBtkOTB9EcG60KpKrOPjIJS6GfePx7DQt2TF0lZ0IjybkRaCRH7Cf+VeeSWwZ14oGxHoItU++ajQ+RnMB2YKBEdNKX9rNwPNTJizz4EOKlu6KucVqfE9irKPEFGhtM9Q4qG5yfQP5vclhNYw+cLcmzE5JybTEnsPfQ5nWnVAzuPLi/jyJtxeILvZHPjRrFmsl7uk0mdSXFdXS+tEbBV0m9+6yRz40aJcotboQZKFmO6nHWFsJ6qDrKPQljseyJO1ByA/sCzW8O1N6sgcFdBJdUNE9vGz/QZqiB6YMvzLkSZ/7mCmXHJnU7k3JtMXfGVPhBrda8Byvplv73eFqiyuO/kZQENo0Fl1HpPguOOjunhwKpe++cqGy28WlcEti3GNobGTZIyZEwQPHfeyejKMyYg/c1+GXdSEoCcyP7Iaho+Bv4qZcnyZKJqNfV5A+GMFgvkN8dPe+bLQnMT409kfbPyPvXXIn4b7PiaXjLf7nZH4PbEJUHZksC88rjDAXxFeC+KJHwLrsRJf67FZboFPktbRSXBOb7JJ6hLykvamO8oq1LzZPx3uiZfxjdB6aNpSQwjYSXpbOnUy6hsCfItpbt9HgAlkGYrUfIvwStJEx9q05R47D0dlHnCWk5NzCvS6thTU+HB9K74Fd3aykJTMPhS9iRbrVUKjzVlyuj+p3kb4Dvo7rG2dyl6Om1ASZ6lj4mXdXL5yYOVJBPyHjcvx8qukofxpBLTmbAT33z7rkcgi7Tp+E42CeyCavBmR3kHeFQzkndXy/DNTAnkrvH3NDePDyaH4PFcBd4U9gKm+EUWA5+9R4EvgpcbmLw/mEzDdtgqpdaP3Ki80sGeBUCG9Bs/Hg8Av+bEfgXRPWmfJBwKKoAAAAASUVORK5CYII=")
+return createClient(require('react'), ".ep-root{box-sizing:border-box;height:100%;overflow:auto;padding:28px;max-width:1060px;margin:auto;color:var(--dsw-alias-label-primary,#263c45);font:14px/1.6 system-ui}.ep-root *,.ep-float *{box-sizing:border-box}.ep-root h1{font-size:26px;margin:0}.ep-root h2{font-size:16px;margin:0 0 12px}.ep-muted{opacity:.66;font-size:12px}.ep-card{border:1px solid var(--dsw-alias-border-l1,#dce6e4);background:var(--dsw-alias-bg-layer-1,#f6faf9);border-radius:18px;padding:18px;margin:16px 0}.ep-hero{display:grid;grid-template-columns:240px 1fr;align-items:center;gap:24px}.ep-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.ep-root button,.ep-float button{font:inherit;border:1px solid var(--dsw-alias-border-l1,#cddfd8);background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border-radius:10px;padding:7px 12px;cursor:pointer}.ep-root button:hover,.ep-float button:hover{border-color:#69ac9c}.ep-root button:focus-visible,.ep-float button:focus-visible{outline:3px solid #67b9a5;outline-offset:3px}.ep-root button:disabled{opacity:.45;cursor:default}.ep-chip{display:inline-block;border-radius:20px;background:#7bc7af22;padding:3px 10px;font-size:12px}.ep-bar{height:9px;border-radius:10px;background:#7bc7af22;overflow:hidden;margin:12px 0}.ep-bar>i{display:block;height:100%;background:linear-gradient(90deg,#6ebfa8,#aacba0);transition:width .4s}.ep-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:15px 0}.ep-stats>div{padding:10px;background:#8eb4a810;border-radius:10px}.ep-stats strong{display:block;font-size:19px}.ep-skins{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px}.ep-skin{border:1px solid var(--dsw-alias-border-l1,#dce6e4);border-radius:16px;padding:10px;text-align:center;position:relative}.ep-skin[data-selected=true]{border-color:#6ebfa8;box-shadow:0 0 0 1px #6ebfa8}.ep-skin[data-locked=true] .ep-art{filter:saturate(.35);opacity:.65}.ep-skin p{margin:2px}.ep-skin button{width:100%;font-size:12px}.ep-tabs{display:flex;gap:8px;margin-top:18px}.ep-tabs button[aria-selected=true]{background:#74c5aa28;border-color:#6ebfa8}.ep-notice{padding:8px 12px;background:#7bc7af22;border-radius:10px;min-height:37px}.ep-task{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:1px solid #8eb4a822}.ep-task span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-root input{font:inherit;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit;border:1px solid #8eb4a866;border-radius:8px;padding:8px;max-width:100%}.ep-float{position:fixed;z-index:2000;width:164px;touch-action:none;user-select:none;color:var(--dsw-alias-label-primary,#263c45);font:12px/1.4 system-ui;transition:transform .35s}.ep-float .ep-handle{cursor:grab;display:block;border:0;background:transparent;padding:0}.ep-float .ep-handle:active{cursor:grabbing}.ep-float .ep-label{background:var(--dsw-alias-bg-layer-1,#f6faf9);border:1px solid #8eb4a844;border-radius:12px;padding:5px 9px;text-align:center;pointer-events:none}.ep-float .ep-menu{display:flex;gap:3px;justify-content:center}.ep-float .ep-menu button{padding:4px 6px;font-size:11px}.ep-float[data-dock][data-hidden=false]{min-height:228px}\n.ep-float[data-hidden=true] .ep-label,.ep-float[data-hidden=true] .ep-menu,.ep-float[data-hidden=true] .ep-celebration{display:none}\n.ep-float[data-hidden=true] .ep-handle{width:100%;height:100%;overflow:hidden}\n.ep-float[data-hidden=true] .ep-three .zzz,body[data-dock] .ep-three .zzz{display:none!important}\n.ep-art{overflow:visible;display:block;margin:auto}.ep-art g,.ep-art path,.ep-art ellipse{transform-box:fill-box;transform-origin:center}.ep-body{animation:ep-breathe 3s ease-in-out infinite;transform-origin:50% 90%!important}.ep-tail{animation:ep-wag 2.4s ease-in-out infinite;transform-origin:10% 90%!important}.ep-ears{animation:ep-tilt 5s ease-in-out infinite;transform-origin:50% 100%!important}.ep-eye{animation:ep-blink 5.5s infinite}.ep-wings{animation:ep-wing 2s ease-in-out infinite}.ep-tentacle{animation:ep-tentacle 1.8s ease-in-out infinite;transform-origin:50% 0%!important}.ep-symbol,.ep-glow{animation:ep-symbol 1.7s ease-in-out infinite}.ep-mood-coding .ep-body{animation:ep-code .22s infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .18s infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .18s -.18s infinite alternate-reverse}.ep-mood-thinking .ep-body,.ep-mood-waiting .ep-body{animation:ep-tilt 2s ease-in-out infinite}.ep-mood-thinking .ep-paw-right{transform:translate(-15px,-22px) rotate(-35deg)}.ep-mood-error .ep-body{animation:ep-shake .6s ease-in-out infinite}.ep-mood-error .ep-ears{transform:rotate(-12deg)}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation:ep-hop 1s ease-in-out infinite}.ep-mood-sleeping .ep-body{animation:ep-breathe 5s ease-in-out infinite;transform:scaleY(.88)}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation:ep-eat .6s infinite alternate}.ep-mood-playing .ep-body{animation:ep-play 1.4s infinite}.ep-mood-dancing .ep-body{animation:ep-dance .8s infinite}.ep-rig-slime .ep-body{animation:ep-squish 2s ease-in-out infinite}.ep-rig-slime.ep-mood-coding .ep-body{animation:ep-squish .35s infinite}.ep-rig-jelly .ep-body{animation:ep-float 3s ease-in-out infinite}.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-shake .6s infinite}\n@keyframes ep-breathe{50%{transform:scale(1.015,1.035)}}@keyframes ep-wag{50%{transform:rotate(12deg)}}@keyframes ep-tilt{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}@keyframes ep-blink{0%,42%,46%,100%{transform:scaleY(1)}44%{transform:scaleY(.1)}}@keyframes ep-wing{50%{transform:scaleX(.8) rotate(4deg)}}@keyframes ep-tentacle{50%{transform:skewX(12deg) scaleY(.88)}}@keyframes ep-symbol{50%{transform:translateY(-7px);opacity:.5}}@keyframes ep-code{50%{transform:translateY(-2px) rotate(1deg)}}@keyframes ep-tap{to{transform:translateY(13px) rotate(12deg)}}@keyframes ep-shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(2px)}}@keyframes ep-hop{40%{transform:translateY(-12px) scale(1.02,.98)}70%{transform:scale(1.06,.94)}}@keyframes ep-eat{to{transform:translateY(-20px)}}@keyframes ep-play{25%{transform:translateX(-12px) rotate(-9deg)}75%{transform:translateX(12px) rotate(9deg)}}@keyframes ep-dance{25%{transform:rotate(-10deg) translateY(-5px)}75%{transform:rotate(10deg) translateY(-5px)}}@keyframes ep-squish{50%{transform:scale(1.08,.87)}}@keyframes ep-float{50%{transform:translateY(-10px)}}\n@media(max-width:600px){.ep-root{padding:18px}.ep-hero{grid-template-columns:1fr;gap:0}.ep-stats{grid-template-columns:repeat(2,1fr)}}@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float{animation:none!important;transition:none!important}}\n/* Soft sculpted finish and continuous eased motion. */\n.ep-art{filter:drop-shadow(0 7px 9px #365f5210)}.ep-body{animation-duration:4.8s;animation-timing-function:cubic-bezier(.37,0,.63,1)}.ep-tail{animation-duration:3.2s}.ep-ears{animation-duration:6.5s}.ep-eye{animation-duration:6.8s}.ep-wings{animation-duration:3s}.ep-mood-coding .ep-body{animation:ep-code 1.1s cubic-bezier(.37,0,.63,1) infinite}.ep-mood-coding .ep-paw-left{animation:ep-tap .56s ease-in-out infinite alternate}.ep-mood-coding .ep-paw-right{animation:ep-tap .56s -.56s ease-in-out infinite alternate-reverse}.ep-mood-error .ep-body,.ep-rig-jelly.ep-mood-error .ep-body{animation:ep-concern 3s ease-in-out infinite}.ep-mood-happy .ep-body,.ep-mood-loved .ep-body{animation-duration:1.8s}.ep-mood-eating .ep-paw-left,.ep-mood-eating .ep-paw-right{animation-duration:1.2s}.ep-mood-playing .ep-body{animation-duration:2.8s}.ep-mood-dancing .ep-body{animation-duration:1.9s}.ep-rig-slime.ep-mood-coding .ep-body{animation-duration:1.5s}.ep-skin{background:radial-gradient(ellipse at 50% 28%,#c8e8df26,transparent 72%);transition:border-color .3s,box-shadow .3s}.ep-hero{background:radial-gradient(ellipse at 15% 35%,#a4dfcc20,transparent 52%),var(--dsw-alias-bg-layer-1,#f6faf9)}.ep-root button{transition:background .2s,border-color .2s,transform .2s}.ep-root button:active:not(:disabled){transform:scale(.97)}\n@keyframes ep-concern{0%,100%{transform:rotate(-3deg) translateY(2px)}50%{transform:rotate(2deg) translateY(4px)}}\n@media(prefers-reduced-motion:reduce){.ep-art *,.ep-art,.ep-float,.ep-root button{animation:none!important;transition:none!important}}\n/* Seated cats: natural proportions, quiet torso, articulated forelegs. */\n.ep-cat{filter:none}.ep-cat .ep-body{animation:ep-cat-breathe 5s ease-in-out infinite!important;transform-origin:50% 90%!important}.ep-cat .ep-head{transform-origin:50% 85%;animation:ep-cat-look 8s ease-in-out infinite}.ep-cat .ep-tail{transform-origin:5% 80%!important;animation:ep-cat-tail 4.5s ease-in-out infinite}.ep-cat .ep-ears{animation:ep-cat-ears 9s ease-in-out infinite;transform-origin:50% 100%}.ep-cat .ep-paw-left,.ep-cat .ep-paw-right{transform-origin:50% 4%;animation:none;transform:none}.ep-cat.ep-mood-coding .ep-paw-left{animation:ep-cat-type .62s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-coding .ep-paw-right{animation:ep-cat-type .62s -.31s cubic-bezier(.4,0,.2,1) infinite}.ep-cat.ep-mood-thinking .ep-head{animation:ep-cat-think 4s ease-in-out infinite}.ep-cat.ep-mood-thinking .ep-paw-right{transform:translate(-12px,-24px) rotate(-9deg)}.ep-cat.ep-mood-waiting .ep-head{animation:ep-cat-think 3.8s ease-in-out infinite}.ep-cat.ep-mood-error .ep-head{animation:ep-cat-concern 4s ease-in-out infinite}.ep-cat.ep-mood-happy .ep-head,.ep-cat.ep-mood-loved .ep-head{animation:ep-cat-nuzzle 2.4s ease-in-out infinite}.ep-cat.ep-mood-sleeping .ep-head{transform:translateY(7px) rotate(3deg);animation:none}.ep-cat.ep-mood-eating .ep-paw-left,.ep-cat.ep-mood-eating .ep-paw-right{animation:ep-cat-eat 1.5s ease-in-out infinite}.ep-cat.ep-mood-playing .ep-paw-right{animation:ep-cat-reach 1.8s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-head{animation:ep-cat-dance 2s ease-in-out infinite}.ep-cat.ep-mood-dancing .ep-paw-left{animation:ep-cat-type 1s infinite}.ep-cat.ep-mood-dancing .ep-paw-right{animation:ep-cat-type 1s -.5s infinite}.ep-cat .ep-key-lit{animation:ep-cat-key .62s infinite alternate}.ep-cat .ep-ball{animation:ep-cat-ball 1.8s ease-in-out infinite}.ep-cat .ep-symbol{font-family:system-ui;animation-duration:3.4s}\n@keyframes ep-cat-breathe{50%{transform:scale(1.004,1.009)}}@keyframes ep-cat-look{0%,35%,100%{transform:rotate(0)}48%,60%{transform:rotate(-2deg)}}@keyframes ep-cat-tail{50%{transform:rotate(-8deg)}}@keyframes ep-cat-ears{0%,80%,100%{transform:rotate(0)}86%{transform:rotate(2deg)}92%{transform:rotate(-1deg)}}@keyframes ep-cat-type{0%,100%{transform:translateY(0) rotate(0)}40%{transform:translate(1px,-10px) rotate(-4deg)}66%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-think{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(-2deg) translateY(-2px)}}@keyframes ep-cat-concern{0%,100%{transform:translateY(4px) rotate(-3deg)}50%{transform:translateY(6px) rotate(1deg)}}@keyframes ep-cat-nuzzle{50%{transform:rotate(6deg) translateY(-2px)}}@keyframes ep-cat-eat{50%{transform:translateY(-12px) rotate(5deg)}}@keyframes ep-cat-reach{50%{transform:rotate(-24deg) translate(12px,3px)}}@keyframes ep-cat-dance{25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}@keyframes ep-cat-key{to{fill:#d9be87}}@keyframes ep-cat-ball{50%{transform:translateX(12px)}}\n@media(prefers-reduced-motion:reduce){.ep-cat *{animation:none!important;transition:none!important}}\n.ep-three{position:relative;margin:auto;isolation:isolate;overflow:hidden;touch-action:none}.ep-three canvas{display:block;width:100%;height:100%;outline:none}.ep-three .zzz{position:absolute;left:63%;top:9%;pointer-events:none;color:#829489;display:none;font:18px system-ui}.ep-three .zzz span{display:inline-block;animation:ep-float 3s ease-in-out infinite}.ep-coat-swatch{width:64px;height:64px;border-radius:50%;margin:14px auto;box-shadow:inset 0 1px 3px #ffffff88,0 5px 14px #253a3310}.ep-skin .ep-row{justify-content:center}.ep-skin button{margin:3px 0}.ep-root select{font:inherit;border:1px solid #b1c9c0;border-radius:8px;padding:7px;background:var(--dsw-alias-bg-layer-2,#fff);color:inherit}.ep-root input[type=checkbox]{width:16px;height:16px;accent-color:#649b86}.ep-root input[type=range]{display:block;width:260px;accent-color:#649b86}.ep-root{max-width:1100px}.ep-skins{margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}.ep-card{box-shadow:0 8px 28px #203f3004}.ep-handle{cursor:grab;outline:none}.ep-handle:focus-visible{outline:2px solid #75b49e;border-radius:16px}\n.ep-float .ep-task-bubble{pointer-events:auto;cursor:pointer;max-width:164px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}\n.ep-portrait{position:relative;text-align:center}.ep-bond{margin-top:12px;font-size:12px;flex-wrap:wrap}.ep-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:16px 0}.ep-stage{border:1px solid #c7d6ce;border-radius:18px;padding:18px;background:var(--dsw-alias-bg-layer-2,#fff)}.ep-stage[data-selected=true]{border-color:#7caa91;box-shadow:inset 0 0 0 1px #7caa9140}.ep-decor-swatch{display:grid;place-items:center;width:82px;height:62px;margin:10px auto 18px;border-radius:24px;background:var(--decor-color);box-shadow:inset 0 2px 4px #ffffff70,0 7px 15px #304a3710;color:#ffffffd0;font:44px Georgia}.ep-decor-swatch[data-slot=head]{border-radius:50% 50% 28% 28%;height:48px;margin-top:24px}.ep-decor-swatch[data-slot=neck]{width:65px;border-radius:50%;font-size:52px}.ep-celebration{position:absolute;z-index:5;left:0;right:0;top:8px;max-width:260px;margin:auto;padding:10px 14px;border-radius:16px;border:1px solid #d8ceb2;background:#fff9e9f2;color:#726045;box-shadow:0 5px 22px #74613a12;pointer-events:none;animation:ep-celebrate-in .5s ease-out}.ep-celebration strong,.ep-celebration span,.ep-celebration small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ep-celebration small{font-size:10px;margin-top:3px}.ep-float .ep-celebration{top:-60px;font-size:11px}.ep-tabs{flex-wrap:wrap}.ep-skin strong{display:block}@keyframes ep-celebrate-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}@media(prefers-reduced-motion:reduce){.ep-celebration,.ep-three .zzz span{animation:none!important}}\n\n.ep-life-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}\n.ep-life-counts>div{padding:12px;border-radius:12px;background:#a8c9b425}\n.ep-life-counts strong,.ep-life-counts span{display:block}\n.ep-life-counts strong{font-size:22px}\n.ep-life-counts span,.ep-memory small{font-size:12px;opacity:.7}\n.ep-life button[aria-pressed=true]{border-color:#86b39f;background:#bed8ca33}\n.ep-memory{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #8a9c9238}\n.ep-memory small{display:block;margin-top:4px}\n.ep-life-swatch{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:white;font-size:25px}\n.ep-toy-board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:280px;margin:16px 0}\n.ep-toy-board button{height:64px;font-size:32px;color:#a36647}\n.ep-toy-board button[data-ball=true]{background:#f0d6b766;border-color:#c59b73}\n@media(max-width:560px){.ep-life-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.ep-memory{align-items:flex-start;flex-direction:column}}\n\n.ep-dock-art{display:block;overflow:hidden}\n.ep-dock-art .ep-eye,.ep-dock-art .ep-ears{transform-box:fill-box;transform-origin:center}\n.ep-hanging-tail{transform-origin:50px 0;animation:ep-sway 2.8s ease-in-out infinite alternate}\n@keyframes ep-sway{from{transform:rotate(-8deg)}to{transform:rotate(28deg)}}\n@media(prefers-reduced-motion:reduce){.ep-dock-art *{animation:none!important;transition:none!important}}\n\n.ep-usage h2{margin:0 auto 0 0}.ep-usage h3{font-size:15px;margin:22px 0 8px}.ep-usage button[aria-pressed=true]{border-color:#399e84;background:#54bc9c18}\n.ep-usage .ep-stats button{padding:14px;text-align:left}.ep-usage .ep-stats strong{font-size:17px;font-variant-numeric:tabular-nums}\n.ep-trend{display:grid;grid-template-columns:54px 1fr 127px;gap:12px;align-items:center;font-variant-numeric:tabular-nums;font-size:12px}.ep-trend .ep-bar{margin:6px 0}.ep-trend span:last-child{text-align:right}\n.ep-calendar-scroll{overflow:auto;padding:4px}.ep-calendar{display:grid;gap:3px;min-width:700px}.ep-usage .ep-calendar button{padding:0;border:0;border-radius:3px;aspect-ratio:1}.ep-usage .ep-calendar button[aria-pressed=true]{outline:2px solid #399e84;outline-offset:1px}\n.ep-usage input[type=number]{width:68px}.ep-usage .ep-muted{margin:10px 0}.ep-usage-today{font-size:13px;font-variant-numeric:tabular-nums}\n.ep-quick{position:fixed;right:18px;bottom:18px;width:min(480px,92vw);height:auto;max-height:85vh;z-index:2147483645;background:var(--dsw-alias-background-primary,Canvas);color:CanvasText;border-radius:20px;box-shadow:0 8px 44px #1234;pointer-events:auto}\n.ep-assistant textarea,.ep-assistant select,.ep-assistant input[type=search]{display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:10px;font:inherit;color:inherit;border:1px solid #99b7ae80;border-radius:12px;background:#8cbbaa12;resize:vertical}\n.ep-assistant img{max-width:45%;max-height:145px;object-fit:contain;border-radius:10px}\n.ep-assistant .ep-row,.ep-assistant .ep-memory,.ep-assistant .ep-task{flex-wrap:wrap;overflow-wrap:anywhere;gap:8px}\n.ep-assistant button[aria-pressed=true]{background:#287259;color:white}\n.ep-assistant input[type=file]{max-width:200px}\n.ep-pack-colors{display:flex;height:52px;overflow:hidden;border-radius:12px;margin:0 0 12px}\n.ep-pack-colors i{flex:1}\n.ep-pack-colors i:first-child{flex:4}\n.ep-resources .ep-row{flex-wrap:wrap;gap:8px;margin:8px 0}\n.ep-resources .ep-skin{overflow-wrap:anywhere}\n.ep-resources input[type=file]{max-width:210px}\n", "3.1.0", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADYAAAA2CAYAAACMRWrdAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAANqADAAQAAAABAAAANgAAAADzQy6kAAAE1klEQVRoBe2YSagcRRiAo9HEhRiXg4KYKD4X3MAg4gZGIxKiKIgScAeF4En0Jl7iSa8ieBPDA/UgegguECOapxhxCwouaAz4jHvik7jEXb/PNwVF0T3TXfWmM0/mh29q6ap/qa2rZ8GCsYxHYDwCwxyBhYXKV9J/Eeyu0LOUuuU1zyqaj07VYlz5tOf4TYlbh1Oeghk4I3k28sVD8HA7/AN/wToI8jgZ62UyVM6X1GW8DUIAe8lfB3f36v7upbtIj4Z5Jc/grYGFIEKQlgPWrYFOZf8Ca1fR91zQcSUEFcqztbO/Z8WFLvIHZBpZRb8nwH1WFUiq9pi0YtjlnBlbglMPQdOgjGFe7LFrcdRZCntoUGrbafAVMLJyFJ69Am0D+5M+Z3cZVZs9ZlCbYAU02VdxHL4aXLqdSZs95lLKvUX8Rt/vOouqpSHvhG9Dm2Xo/rP9G3AgjKxcgWe/gs42DdB218PIy2o8fAuaBGebp6DNkqf5vhNv9rfD71B33BvUHjgVOpf9CiweQV9v90eCQaSi7q1wQfqgonwodRfDSfALeLkO+5lst3I55vxc6TdjrzVwyffbO+DgBP4gvxnOh07F2dgIOtIvMJfiBNSJs/0RpHpCgD/ybG1d52HUX4ZSbxN1QYV6HXy0jwODrmf2/xku7KNjzh55wrlMNBoCGJTeUWPd2VBPSqzPZy7Vod9c3BOehk0Ds503j1shFW8zz4MHhgfRc/A5pLot3wZDlTvRnhqOR7gqb3uX7j2QnsTeV08EP4cUv92ehNiG+dfBtkOTB9EcG60KpKrOPjIJS6GfePx7DQt2TF0lZ0IjybkRaCRH7Cf+VeeSWwZ14oGxHoItU++ajQ+RnMB2YKBEdNKX9rNwPNTJizz4EOKlu6KucVqfE9irKPEFGhtM9Q4qG5yfQP5vclhNYw+cLcmzE5JybTEnsPfQ5nWnVAzuPLi/jyJtxeILvZHPjRrFmsl7uk0mdSXFdXS+tEbBV0m9+6yRz40aJcotboQZKFmO6nHWFsJ6qDrKPQljseyJO1ByA/sCzW8O1N6sgcFdBJdUNE9vGz/QZqiB6YMvzLkSZ/7mCmXHJnU7k3JtMXfGVPhBrda8Byvplv73eFqiyuO/kZQENo0Fl1HpPguOOjunhwKpe++cqGy28WlcEti3GNobGTZIyZEwQPHfeyejKMyYg/c1+GXdSEoCcyP7Iaho+Bv4qZcnyZKJqNfV5A+GMFgvkN8dPe+bLQnMT409kfbPyPvXXIn4b7PiaXjLf7nZH4PbEJUHZksC88rjDAXxFeC+KJHwLrsRJf67FZboFPktbRSXBOb7JJ6hLykvamO8oq1LzZPx3uiZfxjdB6aNpSQwjYSXpbOnUy6hsCfItpbt9HgAlkGYrUfIvwStJEx9q05R47D0dlHnCWk5NzCvS6thTU+HB9K74Fd3aykJTMPhS9iRbrVUKjzVlyuj+p3kb4Dvo7rG2dyl6Om1ASZ6lj4mXdXL5yYOVJBPyHjcvx8qukofxpBLTmbAT33z7rkcgi7Tp+E42CeyCavBmR3kHeFQzkndXy/DNTAnkrvH3NDePDyaH4PFcBd4U9gKm+EUWA5+9R4EvgpcbmLw/mEzDdtgqpdaP3Ki80sGeBUCG9Bs/Hg8Av+bEfgXRPWmfJBwKKoAAAAASUVORK5CYII=")
 } })

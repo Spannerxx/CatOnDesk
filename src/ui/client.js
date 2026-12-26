@@ -1,3 +1,6 @@
+import {createSettingsSync} from './folder-sync.js'
+import {createResourcePanel} from './resource-panel.js'
+import {currentPack} from '../core/packs.js'
 import {createAssistant,assistantFile} from './assistant.js'
 import {createUsagePanel,watchPresence} from './usage-panel.js'
 import {usageDuration} from '../core/usage.js'
@@ -28,6 +31,7 @@ export function createClient(React, CSS, version, catIcon) {
   let hostContext=null,hostRemote=null,panelOpen=0
   const transport=async(action,payload)=>unwrapPetResponse(await hostRemote.call(action,payload))
   const store=createHostStore(transport,createStore(local,window))
+  const settingsSync=createSettingsSync(store),Resources=createResourcePanel(React,h)
   const update=store.update.bind(store);store.update=fn=>update(fn).catch(error=>{tell('设置未保存：'+error.message)})
   let live = { mood: 'loading', running: 0, waiting: 0, tasks: [] }, reaction = null, celebration=null, notice = '', nativeKey = '', nativeState = '未连接 / Disconnected',nativeConnected=false
   const completionTracker=createCompletionTracker()
@@ -51,7 +55,7 @@ export function createClient(React, CSS, version, catIcon) {
     const events=completionTracker.observe(next)
     if(events.length&&store.get().prefs.celebrations!==false){const event=events.at(-1);celebration={...event,title:events.length>1?events.length+' 项任务完成':event.title,xp:events.reduce((sum,e)=>sum+e.xp,0),points:events.reduce((sum,e)=>sum+e.points,0)}}
     const profile=store.get()
-    idleCue=director.observe({mood:next.mood,enabled:profile.focusUntil<=Date.now()&&profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),life:profile.life,habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
+    idleCue=director.observe({mood:next.mood,enabled:profile.focusUntil<=Date.now()&&profile.prefs.idle&&profile.life.autonomy&&(profile.visible||nativeConnected),life:profile.life,pack:currentPack(profile),habits:profile.life.habits,reduced:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches})
     live=next;publish()
   }
   function Celebration(){return store.get().prefs.celebrations!==false&&celebration?.until>Date.now()?h('div',{className:'ep-celebration',role:'status'},h('strong',null,'✦ 完成啦！'),h('span',null,celebration.title),h('small',null,'任务期间成长 +'+celebration.xp+' XP · +'+celebration.points+'✦')):null}
@@ -208,9 +212,10 @@ export function createClient(React, CSS, version, catIcon) {
     const [nameDraft,setNameDraft]=React.useState(p.names?.[p.skin]||'')
     React.useEffect(()=>{if(!nameEditing.current)setNameDraft(p.names?.[p.skin]||'')},[p.skin,p.names])
     const [tab, setTab] = React.useState('life'), [pair, setPair] = React.useState(''), [preview,setPreview]=React.useState(null),[search,setSearch]=React.useState(''),[onlyFavorite,setOnlyFavorite]=React.useState(false)
+    const [previewPack,tryPack]=React.useState(null)
     const [decorPreview,setDecorPreview]=React.useState(null)
     const care=companionView(p,t.level),stage=stageFor(t.level)
-    const dressed={...care,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
+    const dressed={...care,appearance:previewPack?{baseSkin:p.skin,colors:previewPack.colors}:care.appearance,owned:[...care.owned,...Object.values(decorPreview||{}).filter(Boolean)],equipped:{...care.equipped,...decorPreview}}
     const skin = SKINS.find(s => s.id === (preview || p.skin)) || SKINS[0]
     const setPref=(id,value,extra={})=>store.update(p=>({...p,prefs:{...p.prefs,[id]:value,...extra}}))
     const button = (text, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, text)
@@ -219,8 +224,8 @@ export function createClient(React, CSS, version, catIcon) {
     },{disabled:t.level<12})
     const label = m => MOODS[m]?.[0] || m
     return h('div', { className: 'ep-root' }, h('h1', null, 'CatOnDesk'), h('p', { className: 'ep-muted' }, '每一次输入、对话和共同解决问题，都会让它成长。'),
-      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
-        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name)||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
+      h('section', { className: 'ep-card ep-hero' }, h('div', {className:'ep-portrait'}, h(PetArt, { skin, mood, size: 230,prefs:p.prefs,inputSource:inputChannel,companion:dressed,cue:idleCue,level:t.level,onPet:()=>interactPet('pet') }),h(Celebration),care.giftNotice&&h('p',{className:'ep-muted'},'收到'+GIFTS.find(g=>g.id===care.giftNotice.type)?.name),idleCue&&h('p',{className:'ep-muted'},idleCue.caption),previewPack&&button('退出试用 · '+previewPack.name,()=>tryPack(null)),decorPreview&&button('退出试戴',()=>setDecorPreview(null))), h('div', null,
+        h('span', { className: 'ep-chip', role: 'status' }, label(mood) + ' / ' + MOODS[mood][1]), h('h2', { style: { marginTop: 12 } }, ((skin.id===p.skin&&(currentPack(p)?.name||p.life.coats.find(coat=>coat.id===p.life.selectedCoat)?.name))||p.names?.[skin.id]||skin.name) + (skin.id !== p.skin ? ' · 预览' : '') + ' · Lv.' + t.level), h('p', null, MOODS[mood][2]),
         h('div', { className: 'ep-bar', role: 'progressbar', 'aria-label': '成长经验 / XP', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(t.progress*100) }, h('i', { style: { width: `${t.progress*100}%` } })),
         h('div', { className: 'ep-row' }, h('span', null, t.xp + ' / ' + (t.next ?? 'MAX') + ' XP'), h('span', null, '✦ ' + t.points + ' 积分 / Points')),
         h('div',{className:'ep-row ep-bond'},h('span',{className:'ep-chip'},stage.name+' · '+PERSONALITIES.find(s=>s.id===care.personality).name),h('span',null,'♡ '+care.affection+' / 1000 · '+care.bond)),
@@ -232,8 +237,12 @@ export function createClient(React, CSS, version, catIcon) {
 
       h('div', { className: 'ep-notice', role: 'status' }, !store.persisted() ? ('宿主成长存储尚未连接：'+store.error()) : notice || '成长规则：每 1000 Token +2 XP · 手工输入 +12 · 对话轮次 +8 · 工具调用 +2'),
       h('div', { className: 'ep-stats' }, ...[['Token',p.metrics.tokens],['手工输入 / Inputs',p.metrics.inputs],['对话轮次 / Turns',p.metrics.turns],['宠物互动 / Interactions',p.interactions]].map(([name,value]) => h('div', { key: name }, h('strong', null, (value || 0).toLocaleString()), name))),
-      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','AI 助手与任务'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
+      h('div', { className: 'ep-tabs', role: 'tablist', 'aria-label': '宠物管理' }, ...[['life','陪伴生活 / Life'],['usage','使用统计 / Usage'],['skins','猫咪图鉴 / Cats'],['care','陪伴养成 / Care'],['wardrobe','配饰与小窝 / Wardrobe'],['tasks','AI 助手与任务'],['resources','资源与同步'],['growth','成长 / Growth'],['settings','外观与互动 / Settings'],['desktop','桌面伴侣 / Desktop']].map(([id,name]) => button(name, () => {setTab(id);setDecorPreview(null);setPreview(null);tryPack(null)}, { key: id, role: 'tab', id: 'ep-tab-'+id, 'aria-controls': 'ep-content', 'aria-selected': tab === id }))),
       h('section', { className: 'ep-card', id: 'ep-content', role: 'tabpanel', 'aria-labelledby': 'ep-tab-'+tab },
+        tab==='resources'&&h(Resources,{profile:p,store,sync:settingsSync,tryOn:pack=>{
+          tryPack(pack)
+          if(pack)document.querySelector('.ep-root:not(.ep-quick)')?.scrollTo({top:0,behavior:'smooth'})
+        }}),
         tab==='usage'&&h(UsagePanel,{profile:p,transport,setPref,focus:focusButton}),
         tab==='life'&&h(LifePanel,{profile:p,tasks:status.tasks,command:async(action,payload)=>{const result=await store.command(action,payload);if(result.mood){reaction={mood:result.mood,until:Date.now()+3200};live={...live};publish()}return result}}),
         tab==='care'&&h('div',null,h('h2',null,'一起长大'),h('p',null,'等级让身体和动作成长；好感度来自日常互动，换毛色不会丢失陪伴关系。'),
@@ -284,7 +293,7 @@ export function createClient(React, CSS, version, catIcon) {
     // Keep the panel and watcher mounted so a transient host failure can recover.
     await store.start().catch(()=>{})
     if(store.get().prefs.autoDesktop)void launchDesktop()
-    ctx.effect(() => () => {inputChannel.dispose();store.dispose()}, 'emotion-pet: cleanup')
+    ctx.effect(() => () => {settingsSync.stop();inputChannel.dispose();store.dispose()}, 'emotion-pet: cleanup')
     ctx.effect(() => ctx.locale.register('emotion-pet', { zh: { 'panel.title': 'CatOnDesk' }, en: { 'panel.title': 'CatOnDesk' } }), 'emotion-pet: locale')
     const t = ctx.locale.bind('emotion-pet')
     ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'emotion-pet', locale: 'emotion-pet' }, Panel))

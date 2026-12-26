@@ -85,7 +85,7 @@ export function createThreeArt(React,h,Fallback) {
     },[motionRef])
     // Keep fallback functional if the GPU cannot create/recover a WebGL context.
     React.useEffect(()=>{if(failed){control.current?.dispose();control.current=null}},[failed])
-    if(failed)return h(Fallback,{skin,mood,size,dock})
+    if(failed)return h(Fallback,{skin,mood,size,dock,appearance:normalizeAppearance(companion?.appearance)})
     return h('div',{className:'ep-three',ref:host,style:dock?{width:'100%',height:'100%'}:{width:size,height:size},'data-pet3d':true,'aria-label':skin.name,
       onPointerDown:e=>{const part=control.current?.partAt(e.clientX,e.clientY);if(part)control.current.motion({kind:part});headPress.current=Boolean(control.current?.headAt(e.clientX,e.clientY));if(headPress.current){e.stopPropagation();host.current.setPointerCapture(e.pointerId)}},
       onPointerUp:e=>{const head=headPress.current;headPress.current=false;control.current?.releasePet();if(head){e.stopPropagation();onPet?.()}},onPointerCancel:()=>{headPress.current=false;control.current?.releasePet()},

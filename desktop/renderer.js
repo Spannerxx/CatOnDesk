@@ -34,9 +34,9 @@ function drawCat() {
       control=null
     }
   }
-  const appearance=skin.id+':'+mood+':'+dock
+  const appearance=JSON.stringify([skin.id,mood,dock,latest.companion?.appearance])
   if (appearance!==previousAppearance) {
-    host.replaceChildren(Art({skin,mood,size:202,dock}))
+    host.replaceChildren(Art({skin,mood,size:202,dock,appearance:latest.companion?.appearance}))
     previousAppearance=appearance
   }
 }

@@ -1,3 +1,4 @@
+import {editShelf,applySettings} from '../core/packs.js'
 import {normalizeUsage,mergeUsage,advanceUsage,recordEvent,addUsage} from './usage.js'
 import {usageDay} from '../core/usage.js'
 import {randomUUID} from 'node:crypto'
@@ -21,7 +22,7 @@ function mergeProgress(profile,old) {
   const maximum=Object.fromEntries(['bonusXP','bonusPoints','spent','interactions'].map(key=>[key,Math.max(p[key],old[key])]))
   const cooldowns=Object.fromEntries(Object.keys(old.cooldowns).map(key=>[key,Math.max(old.cooldowns[key]||0,p.cooldowns[key]||0)]))
   return {
-    ...restoreSettings(p,old),...maximum,metrics,cooldowns,skin:old.skin,
+    ...restoreSettings(p,old),packs:old.packs,...maximum,metrics,cooldowns,skin:old.skin,
     owned:[...new Set([...p.owned,...old.owned])],
     companion:{...old.companion,affection:Math.max(p.companion.affection,old.companion.affection),owned:[...new Set([...p.companion.owned,...old.companion.owned])]},
     life:mergeLife(p.life,old.life),
@@ -51,6 +52,12 @@ export function createLedger(table,clock=Date.now,random=Math.random) {
       case 'backup':
       case 'presence':
       case 'usage-report':
+        break
+      case 'pack':
+        profile={...profile,packs:editShelf(profile.packs,payload)}
+        break
+      case 'sync-settings':
+        profile=applySettings(profile,payload.settings,payload.base)
         break
       case 'focus':
         if(totals(profile).level<12)throw Error('Focus feature is locked')
@@ -125,6 +132,7 @@ export function createLedger(table,clock=Date.now,random=Math.random) {
       default:
         if(!LIFE_ACTIONS.includes(action))throw Error('Unknown ledger action')
         ;({profile,error}=manageLife(profile,action,payload,now))
+        if(!error&&['coat-save','coat-select'].includes(action))profile={...profile,packs:{...profile.packs,active:null}}
     }
     if(requestId&&RECEIPT_ACTIONS.has(action))receipts=[...receipts,{id:requestId,error:error||null,mood:mood||null}].slice(-256)
     if(profile.prefs.trackUsage&&['interact','game-hit'].includes(action)&&profile.interactions>initialInteractions)addUsage(usage,now,'interactions',1)

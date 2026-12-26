@@ -1,6 +1,6 @@
 {
   "name": "@local/emotion-pet",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "peerDependencies": {
     "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1"
@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./index.js",
+    "./pack-sdk": "./src/core/packs.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"

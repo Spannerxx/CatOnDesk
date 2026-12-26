@@ -48,3 +48,9 @@
 .ep-assistant .ep-row,.ep-assistant .ep-memory,.ep-assistant .ep-task{flex-wrap:wrap;overflow-wrap:anywhere;gap:8px}
 .ep-assistant button[aria-pressed=true]{background:#287259;color:white}
 .ep-assistant input[type=file]{max-width:200px}
+.ep-pack-colors{display:flex;height:52px;overflow:hidden;border-radius:12px;margin:0 0 12px}
+.ep-pack-colors i{flex:1}
+.ep-pack-colors i:first-child{flex:4}
+.ep-resources .ep-row{flex-wrap:wrap;gap:8px;margin:8px 0}
+.ep-resources .ep-skin{overflow-wrap:anywhere}
+.ep-resources input[type=file]{max-width:210px}

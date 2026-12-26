@@ -1,3 +1,4 @@
+import {currentPack} from './packs.js'
 import {SKINS} from './catalog.js'
 
 export const GIFTS = [
@@ -240,10 +241,11 @@ export function mergeLife(current,backup) {
 }
 export function lifeView(profile,now=Date.now()) {
   const state=profile.life||newLife()
+  const pack=currentPack(profile)
   const coat=state.coats.find(row=>row.id===state.selectedCoat&&row.baseSkin===profile.skin)
   return {
     habits:normalizeHabits(state.habits),autonomy:state.autonomy,
     homeItems:HOME_SLOTS.filter(slot=>state.home[slot]).map(slot=>({slot,type:state.home[slot]})),
-    appearance:coat?normalizeAppearance(coat):null,giftNotice:normalizeGiftNotice(state.gifts.at(-1),now),
+    appearance:pack?{baseSkin:profile.skin,colors:pack.colors}:coat?normalizeAppearance(coat):null,giftNotice:normalizeGiftNotice(state.gifts.at(-1),now),
   }
 }

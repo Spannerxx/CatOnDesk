@@ -19,7 +19,7 @@ const dayEvents=[
   ['tilt','刚刚好像听见了零食袋的声音。'],
   ['stretch','陪你伸个懒腰。']
 ]
-export function idleMoment(life,now,random){
+export function idleMoment(life,now,random,pack){
   const {period,feeling}=catRhythm(life,now)
   const special={
     '满足':['loaf','刚才玩得好开心，陪你坐一会儿。'],
@@ -29,6 +29,7 @@ export function idleMoment(life,now,random){
   }[feeling]
   const choices=period==='夜间'?[...quietEvents]:[...dayEvents]
   if(period!=='夜间'){
+    for(const moment of pack?.moments||[])choices.push([moment.action,moment.caption])
     if(period==='早晨')choices.push(['stretch','早呀，先活动一下爪子。'])
     if(life.habits?.play>=3)choices.push(['pounce','要不要陪我玩一小会儿球？'])
     if(life.habits?.pet>=5)choices.push(['tilt','我记得你喜欢这样摸摸。'])
@@ -39,13 +40,13 @@ export function idleMoment(life,now,random){
 export function createIdleDirector(random=Math.random) {
   let next=null,current=null,last=''
   return {
-    observe({mood,enabled,habits={},life={habits},reduced=false},now=Date.now()) {
+    observe({mood,enabled,habits={},life={habits},pack,reduced=false},now=Date.now()) {
       if(!enabled||reduced||mood!=='idle'){current=null;next=now+60000;return null}
       if(next===null){next=now+60000;return null}
       if(current?.until>now)return current
       if(now<next)return null
-      let [action,caption]=idleMoment(life,now,random)
-      if(caption===last)[action,caption]=idleMoment(life,now,random)
+      let [action,caption]=idleMoment(life,now,random,pack)
+      if(caption===last)[action,caption]=idleMoment(life,now,random,pack)
       last=caption
       current={action,caption,id:'idle:'+now,until:now+5000}
       next=now+120000+Math.floor(random()*120000)
